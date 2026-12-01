@@ -21,11 +21,11 @@ const DEFAULT_TOOLS = { lookup: true, book: false, update: false, transfer: fals
 const VERSIONED = ["name", "type", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
   "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message",
   // Conversational flow + knowledge scoping: mode, flow, knowledge.
-  "mode", "flow", "knowledge"];
-const JSON_COLS = new Set(["tools", "working_hours", "transfer_agent_ids", "webhooks", "flow", "knowledge"]);
+  "mode", "flow", "knowledge", "settings"];
+const JSON_COLS = new Set(["tools", "working_hours", "transfer_agent_ids", "webhooks", "flow", "knowledge", "settings"]);
 // Defaults for fields older versions don't have (a missing/null value means the default).
-const PHONE_DEFAULTS = { transfer_number: "", transfer_agent_ids: [], webhooks: [], voicemail_message: "", mode: "single_prompt", knowledge: { mode: "school", strict: false, ids: [] } };
-const AGENT_COLS = "id, school_id, name, type, status, provider, fallback_provider, voice, openai_voice, language, speed::float AS speed, max_minutes, greeting, instructions, working_hours, after_hours_message, tools, transfer_number, transfer_agent_ids, webhooks, voicemail_message, mode, flow, knowledge, version, created_at, updated_at";
+const PHONE_DEFAULTS = { transfer_number: "", transfer_agent_ids: [], webhooks: [], voicemail_message: "", mode: "single_prompt", knowledge: { mode: "school", strict: false, ids: [] }, settings: {} };
+const AGENT_COLS = "id, school_id, name, type, status, provider, fallback_provider, voice, openai_voice, language, speed::float AS speed, max_minutes, greeting, instructions, working_hours, after_hours_message, tools, transfer_number, transfer_agent_ids, webhooks, voicemail_message, mode, flow, knowledge, settings, version, created_at, updated_at";
 
 const tools = (t) => { const o = { ...DEFAULT_TOOLS }; if (t && typeof t === "object") for (const k of TOOLS) if (k in t) o[k] = !!t[k]; return o; };
 const row = (r) => r && { ...r, tools: tools(r.tools) };
@@ -97,7 +97,8 @@ function agentStore(q) {
     async rollback(schoolId, agentId, version, user) {
       const v = await agents.version(schoolId, agentId, version);
       if (!v) return null;
-      const res = await agents.update(schoolId, agentId, v.snapshot, user, `Rolled back to v${v.version}`);
+      const { mode, ...snap } = v.snapshot;   // the agent type is fixed at creation
+      const res = await agents.update(schoolId, agentId, snap, user, `Rolled back to v${v.version}`);
       return res;
     },
   };

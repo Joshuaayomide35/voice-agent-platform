@@ -189,6 +189,19 @@ export function CallSheet({ call, P, editable, onClose, onChanged }) {
                   <h3 className="mb-1.5 text-xs font-medium text-zinc-500">Summary</h3>
                   <p className="text-sm leading-relaxed text-zinc-800">{c.summary || (c.ended_at ? "No summary for this call." : "The summary is written when the call ends.")}</p>
                 </section>
+                {c.extracted && Object.keys(c.extracted).length > 0 && (
+                  <section>
+                    <h3 className="mb-1.5 text-xs font-medium text-zinc-500">Extracted data</h3>
+                    <dl className="divide-y divide-zinc-100 rounded-md border border-zinc-200">
+                      {Object.entries(c.extracted).map(([k, v]) => (
+                        <div key={k} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
+                          <dt className="num text-xs text-zinc-500">{k}</dt>
+                          <dd className="text-zinc-900">{v === null ? <span className="text-zinc-400">Not mentioned</span> : v === true ? "Yes" : v === false ? "No" : String(v)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+                )}
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
                   <Item label="Mood">{c.mood ? <Status tone={MOOD_TONE[c.mood]}>{c.mood.charAt(0).toUpperCase() + c.mood.slice(1)}</Status> : "—"}</Item>
                   <Item label="Outcome">{c.outcome ? OUTCOME_LABEL[c.outcome] || c.outcome : "—"}</Item>

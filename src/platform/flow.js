@@ -119,7 +119,7 @@ function knowledgeIds(agent) {
 }
 
 // Flow -> one prompt. titles: doc id -> title (for "knowledge for this step").
-function compileFlow(flow, { titles = new Map(), agentNames = new Map() } = {}) {
+function compileFlow(flow, { titles = new Map(), agentNames = new Map(), rigid = false } = {}) {
   if (!flow || !Array.isArray(flow.nodes)) return "";
   const byId = new Map(flow.nodes.map((n) => [n.id, n]));
   const steps = flow.nodes.filter((n) => n.type !== "note");
@@ -128,7 +128,9 @@ function compileFlow(flow, { titles = new Map(), agentNames = new Map() } = {}) 
   if (flow.global_prompt) L.push("# Global instructions", flow.global_prompt.trim(), "");
   L.push("# Conversation flow",
     `Follow this flow. Begin at the step "${start ? start.name : ""}". Stay in a step until one of its transitions applies, then move to the step it points to.`,
-    "Never mention steps, flows or transitions to the caller. Global instructions apply in every step.", "");
+    "Never mention steps, flows or transitions to the caller. Global instructions apply in every step.",
+    rigid ? "Rigid mode: only move along the transitions listed for the current step. Never skip steps or jump ahead, even if the caller changes topic; bring them back to the current step."
+      : "Flex mode: if the caller clearly changes topic, you may go to whichever step fits best, then continue the flow from there.", "");
   for (const n of steps) {
     L.push(`## Step: ${n.name}${n === start ? " (start here)" : ""}`);
     const d = n.data || {};
@@ -169,7 +171,8 @@ function strictBlock(agent, titles) {
 
 // The agent's own prompt: single prompt instructions, or the compiled flow.
 function agentPrompt(agent, opts) {
-  return agent.mode === "flow" && agent.flow ? compileFlow(agent.flow, opts) : String(agent.instructions || "");
+  const rigid = !!(agent.settings && agent.settings.transition_mode === "rigid");
+  return agent.mode === "flow" && agent.flow ? compileFlow(agent.flow, { ...opts, rigid }) : String(agent.instructions || "");
 }
 
 module.exports = { NODE_TYPES, TYPE_LABEL, KNOWLEDGE_DEFAULT, starterFlow, blankFlow, cleanFlow, cleanKnowledge, knowledgeIds, compileFlow, strictBlock, agentPrompt };

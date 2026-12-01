@@ -123,7 +123,7 @@ function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
   const [importMode, setImportMode] = useState("twilio");
   const [form, setForm] = useState({});
   const [carrier, setCarrier] = useState(null);
-  const [search, setSearch] = useState({ country: "US", area_code: "", contains: "" });
+  const [search, setSearch] = useState({ country: "US", type: "Local", area_code: "", contains: "" });
   const [available, setAvailable] = useState(null);
   const [byo, setByo] = useState({ account_sid: "", auth_token: "", numbers: null });
   const [busy, setBusy] = useState(false);
@@ -167,7 +167,7 @@ function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
         {items.map((n) => (
           <label key={n.sid || n.e164} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-zinc-50 has-[:checked]:bg-zinc-50">
             <input type="radio" name={name} checked={form.e164 === n.e164} onChange={() => setForm((f) => ({ ...f, carrier_sid: n.sid || "", e164: n.e164, label: f.label || n.label || "" }))} className="accent-brand-600" />
-            <span className="num text-sm">{n.e164}</span><span className="truncate text-xs text-zinc-500">{n.locality || n.label}</span>
+            <span className="num text-sm">{n.e164}</span><span className="min-w-0 flex-1 truncate text-xs text-zinc-500">{n.locality || n.label}</span>{n.address_required && <span className="shrink-0 text-xs text-warning">Needs address ({n.address_required})</span>}
           </label>
         ))}
       </div>
@@ -252,16 +252,22 @@ function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
                           : <PickList items={free} empty="Every number in the platform's account is already assigned. Buy a new one." name="Platform number" />
                     ) : (
                       <div className="space-y-3">
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <select aria-label="Country" className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm" value={search.country} onChange={(e) => setSearch({ ...search, country: e.target.value })}>
-                            {["US", "CA", "GB", "AU", "IE"].map((c) => <option key={c}>{c}</option>)}
+                            {[["US", "United States"], ["CA", "Canada"], ["GB", "United Kingdom"], ["AU", "Australia"], ["IE", "Ireland"]].map(([c, l]) => <option key={c} value={c}>{l}</option>)}
                           </select>
-                          <Input aria-label="Area code" className="num w-28" placeholder="Area code" value={search.area_code} onChange={(e) => setSearch({ ...search, area_code: e.target.value })} />
-                          <Input aria-label="Contains" className="num flex-1" placeholder="Contains (optional)" value={search.contains} onChange={(e) => setSearch({ ...search, contains: e.target.value })} />
+                          <div role="radiogroup" aria-label="Number type" className="inline-flex h-9 overflow-hidden rounded-md border border-zinc-200 text-sm">
+                            {[["Local", "Local"], ["TollFree", "Toll-free"], ["Mobile", "Mobile"]].map(([k, l], i) => (
+                              <button key={k} type="button" role="radio" aria-checked={search.type === k} onClick={() => setSearch({ ...search, type: k })}
+                                className={"px-2.5 " + (i ? "border-l border-zinc-200 " : "") + (search.type === k ? "bg-brand-50 text-brand-800" : "text-zinc-600 hover:bg-zinc-50")}>{l}</button>
+                            ))}
+                          </div>
+                          {search.type !== "TollFree" && <Input aria-label="Area code" className="num w-28" placeholder="Area code" value={search.area_code} onChange={(e) => setSearch({ ...search, area_code: e.target.value })} />}
+                          <Input aria-label="Contains" className="num min-w-[8rem] flex-1" placeholder="Contains (optional)" value={search.contains} onChange={(e) => setSearch({ ...search, contains: e.target.value })} />
                           <Button type="button" variant="outline" disabled={busy} onClick={() => run(async () => { const qs = new URLSearchParams(search); const r = await get(`${P}/phone-numbers/available?${qs}`); setAvailable(r); })}>Search</Button>
                         </div>
                         {available && (!available.configured ? <p className="text-sm text-zinc-500">Twilio is not connected on this server yet.</p> : <PickList items={available.numbers} empty="No numbers found. Try another area code." name="Number to buy" />)}
-                        {form.e164 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-brand-600" checked={!!form.confirm} onChange={(e) => set("confirm", e.target.checked)} /><span>Buy <span className="num">{form.e164}</span>. It is billed monthly to the platform's Twilio account.</span></label>}
+                        {form.e164 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-brand-600" checked={!!form.confirm} onChange={(e) => set("confirm", e.target.checked)} /><span>Buy <span className="num">{form.e164}</span>{form.agent_id && form.agent_id !== NONE ? " and attach it to the agent picked below" : ""}. It is billed monthly to the platform's Twilio account; Twilio's calls go to this server automatically.</span></label>}
                       </div>
                     )}
                   </TabsContent>
@@ -302,7 +308,7 @@ function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
           <SheetFooter>
             {done ? <Button type="button" onClick={onSaved}>Done</Button> : <>
               <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-              <Button type="submit" disabled={busy || !canSave}>{busy ? "Saving…" : editing ? "Save" : tab === "buy" && buyMode === "new" ? "Buy number" : tab === "import" ? "Import number" : "Add number"}</Button>
+              <Button type="submit" disabled={busy || !canSave}>{busy ? "Saving…" : editing ? "Save" : tab === "buy" && buyMode === "new" ? (form.agent_id && form.agent_id !== NONE ? "Buy & attach" : "Buy number") : tab === "import" ? "Import number" : "Add number"}</Button>
             </>}
           </SheetFooter>
         </form>

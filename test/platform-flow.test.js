@@ -107,8 +107,10 @@ test("platform: conversational flow, agent knowledge, web calls", { skip: !DB &&
     assert.equal(blankF.flow.global_prompt, ""); assert.deepEqual(blankF.flow.nodes.map((n) => n.type), ["conversation"]);
     assert.equal((await asA("GET", `${AG}/${blankF.id}/versions`)).data.versions[0].note, "Created from scratch");
 
-    // Switch modes both ways; the flow is kept.
-    assert.equal((await asA("PATCH", `${AG}/${flowAgent.id}`, { mode: "single_prompt" })).data.agent.mode, "single_prompt");
+    // The type is chosen once, at creation: switching is refused, sending the same type is fine.
+    const sw = await asA("PATCH", `${AG}/${flowAgent.id}`, { mode: "single_prompt" });
+    assert.equal(sw.status, 400); assert.match(sw.data.problems[0], /can't be changed/);
+    assert.equal((await asA("PATCH", `${AG}/${single.id}`, { mode: "flow" })).status, 400);
     const back = (await asA("PATCH", `${AG}/${flowAgent.id}`, { mode: "flow" })).data.agent;
     assert.equal(back.mode, "flow"); assert.ok(back.flow.nodes.some((n) => n.id === "book"));
 

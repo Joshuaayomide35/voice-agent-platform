@@ -10,6 +10,7 @@
 const log = require("../log");
 const { createKB } = require("../kb");
 const { agentPrompt, strictBlock, knowledgeIds, cleanKnowledge } = require("./flow");
+const { settingsBlock } = require("./agent-settings");
 
 const DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
 
@@ -72,7 +73,7 @@ function createRuntime({ store }) {
   // and the strict knowledge rule when it is on.
   async function promptFor(agent, school, { agentNames } = {}) {
     const s = await scoped(agent.school_id, agent);
-    return { instructions: agentPrompt(agent, { titles: s.titles, agentNames }) + hoursBlock(agent, school) + strictBlock(agent, s.titles), ...s };
+    return { instructions: agentPrompt(agent, { titles: s.titles, agentNames }) + hoursBlock(agent, school) + strictBlock(agent, s.titles) + settingsBlock(agent), ...s };
   }
 
   async function forSession(identity, baseSettings) {

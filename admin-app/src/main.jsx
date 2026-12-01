@@ -23,6 +23,7 @@ import Integrations, { ApiReference } from "@/pages/Integrations";
 import Analytics from "@/pages/Analytics";
 import LiveNow from "@/pages/LiveNow";
 import FollowUps from "@/pages/FollowUps";
+import Telephony from "@/pages/Telephony";
 
 function Home() {
   const { me } = useSession();
@@ -68,6 +69,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="analytics" element={<Analytics />} />
             <Route path="analytics/:tab" element={<Analytics />} />
             <Route path="follow-ups" element={<FollowUps />} />
+            <Route path="platform-telephony" element={<Telephony />} />
             <Route path=":section" element={<SchoolOnly><Upcoming /></SchoolOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

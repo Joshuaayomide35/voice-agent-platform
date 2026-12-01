@@ -2,7 +2,7 @@ import { NavLink, Outlet, useNavigate, useMatch } from "react-router-dom";
 import BrandMark from "@/components/BrandMark";
 import {
   Bot, BookOpen, Phone, Megaphone, History, Radio, LineChart, Plug, Settings as SettingsIcon,
-  Building2, ScrollText, Users, LayoutGrid, LogOut, ChevronsUpDown, Library, Inbox,
+  Building2, ScrollText, Users, LayoutGrid, LogOut, ChevronsUpDown, Library, Inbox, PhoneCall,
 } from "lucide-react";
 import { useSession, ROLE_LABEL } from "@/lib/session";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ const SCHOOL_NAV = [
 ];
 // Platform admins outside a school: reports across every school.
 const PLATFORM_MONITOR = { group: "Monitor", items: [{ to: "/live", label: "Live Now", icon: Radio }, { to: "/analytics", label: "Analytics", icon: LineChart }, { to: "/follow-ups", label: "Follow-ups", icon: Inbox }] };
-const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
+const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/platform-telephony", label: "Telephony", icon: PhoneCall }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
 
 function NavItem({ to, label, icon: Icon }) {
   return (

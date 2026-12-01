@@ -18,10 +18,11 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import { Status, Tag } from "@/components/ui/status";
 import TestAgent from "@/components/TestAgent";
 import AgentControlBar from "@/components/AgentControlBar";
-import FlowEditor, { starterFlow } from "@/components/FlowEditor";
+import FlowEditor from "@/components/FlowEditor";
 import { AgentKnowledge } from "@/components/KnowledgePicker";
+import GlobalSettings from "@/components/GlobalSettings";
 
-const FIELDS = ["mode", "flow", "knowledge", "name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
+const FIELDS = ["mode", "flow", "knowledge", "settings", "name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
   "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message"];
 const pick = (a) => Object.fromEntries(FIELDS.map((k) => [k, a[k]]));
 
@@ -77,11 +78,8 @@ export default function AgentEditor() {
   const ro = !editable;
   // Working hours, tools and phone: shown in the side panel (single prompt) and
   // under Global settings (conversational flow).
-  const renderMore = () => (
-    <>
-            <AccordionItem value="hours">
-              <AccordionTrigger icon={Clock}>Working hours</AccordionTrigger>
-              <AccordionContent className="space-y-3">
+  const hoursUI = (
+    <div className="space-y-3">
                 <label className="flex items-center justify-between gap-3">
                   <span><span className="block text-sm">Use the school's hours</span><span className="block text-xs text-zinc-500">Set in Settings, Working hours</span></span>
                   <Switch checked={draft.working_hours == null} disabled={ro} onCheckedChange={(v) => set("working_hours", v ? null : Object.fromEntries(DAYS.map(([d]) => [d, ["sat", "sun"].includes(d) ? null : { open: "09:00", close: "17:00" }])))} aria-label="Use the school's hours" />
@@ -108,8 +106,10 @@ export default function AgentEditor() {
                 <Field label="After-hours message" id="ahm">
                   <Textarea id="ahm" rows={2} maxLength={400} disabled={ro} value={draft.after_hours_message} onChange={(e) => set("after_hours_message", e.target.value)} placeholder="Our office is closed right now. I can take a message and someone will call you back tomorrow." />
                 </Field>
-              </AccordionContent>
-            </AccordionItem>
+    </div>
+  );
+  const renderMore = () => (
+    <>
 
             <AccordionItem value="tools" className="border-b-0">
               <AccordionTrigger icon={Wrench}>Tool permissions</AccordionTrigger>
@@ -157,7 +157,7 @@ export default function AgentEditor() {
             )}
     </>
   );
-  const isFlow = draft.mode === "flow";
+  const isFlow = saved.mode === "flow";   // fixed at creation
   const voiceBar = <AgentControlBar draft={draft} set={set} voices={voices} ro={ro} />;
 
   return (
@@ -170,7 +170,7 @@ export default function AgentEditor() {
           className="min-w-0 max-w-xs flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-base font-semibold hover:border-zinc-200 focus:border-zinc-300 focus:outline-none disabled:hover:border-transparent"
           value={draft.name} maxLength={80} disabled={ro} onChange={(e) => set("name", e.target.value)}
         />
-        <Tag>{TYPE_LABEL[saved.type]}</Tag>
+        <Tag>{TYPE_LABEL[saved.type]}</Tag><Tag tone={saved.mode === "flow" ? "violet" : "blue"}>{saved.mode === "flow" ? <><Workflow className="h-3 w-3" />Flow</> : <><FileText className="h-3 w-3" />Single prompt</>}</Tag>
         {saved.status === "active" ? <Status tone="green">Active</Status> : <Status tone="amber">Paused</Status>}
         <div className="flex-1" />
         {flash && <span className="text-sm text-zinc-500">{flash}</span>}
@@ -196,14 +196,13 @@ export default function AgentEditor() {
         {editable && <Button size="sm" onClick={save} disabled={!dirty || busy}>{busy ? "Saving…" : "Save"}</Button>}
       </div>
       <MetaRow agent={saved}>
-        <ModeSwitch value={draft.mode || "single_prompt"} ro={ro} onChange={(v) => { set("mode", v); if (v === "flow" && !draft.flow) set("flow", starterFlow(draft.instructions)); }} />
         {voiceBar}
       </MetaRow>
       {error && <div className="border-b border-zinc-200 px-4 py-2"><Problems error={error} /></div>}
 
       {isFlow ? (
         <FlowEditor draft={draft} set={set} ro={ro} docs={kbDocs} agents={peers} voiceBar={voiceBar}
-          more={<Accordion type="multiple">{renderMore()}</Accordion>} />
+          more={<Accordion type="multiple"><GlobalSettings draft={draft} set={set} ro={ro} docs={kbDocs} voices={voices} hoursUI={hoursUI} schoolId={me.schoolId} agentId={id} />{renderMore()}</Accordion>} />
       ) : (<>
       {/* split panes */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -229,66 +228,9 @@ export default function AgentEditor() {
         </section>
 
         <aside className="min-h-0 overflow-y-auto px-4 lg:w-[40%]">
-          <Accordion type="multiple" defaultValue={["provider", "voice"]}>
-            <AccordionItem value="provider">
-              <AccordionTrigger icon={Cpu}>Provider</AccordionTrigger>
-              <AccordionContent className="grid grid-cols-2 gap-3">
-                <Field label="Main provider">
-                  <Select value={draft.provider} disabled={ro} onValueChange={(v) => { set("provider", v); if (draft.fallback_provider === v) set("fallback_provider", v === "grok" ? "openai" : "grok"); }}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="grok">Grok (xAI)</SelectItem><SelectItem value="openai">OpenAI Realtime</SelectItem></SelectContent>
-                  </Select>
-                </Field>
-                <Field label="If it's down, use">
-                  <Select value={draft.fallback_provider} disabled={ro} onValueChange={(v) => set("fallback_provider", v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {draft.provider !== "openai" && <SelectItem value="openai">OpenAI Realtime</SelectItem>}
-                      {draft.provider !== "grok" && <SelectItem value="grok">Grok (xAI)</SelectItem>}
-                      <SelectItem value="none">No backup</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="voice">
-              <AccordionTrigger icon={AudioLines}>Voice</AccordionTrigger>
-              <AccordionContent className="space-y-3">
-                <VoicePick label="Grok voice" provider="grok" list={voices.grok} value={draft.voice} disabled={ro} onChange={(v) => set("voice", v)} name={draft.name} main={draft.provider === "grok"} />
-                <VoicePick label="OpenAI voice" provider="openai" list={voices.openai} value={draft.openai_voice} disabled={ro} onChange={(v) => set("openai_voice", v)} name={draft.name} main={draft.provider === "openai"} />
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="language">
-              <AccordionTrigger icon={Languages}>Language</AccordionTrigger>
-              <AccordionContent>
-                <Select value={draft.language} disabled={ro} onValueChange={(v) => set("language", v)}>
-                  <SelectTrigger aria-label="Language"><SelectValue /></SelectTrigger>
-                  <SelectContent>{LANGUAGES.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
-                </Select>
-                <p className="mt-1.5 text-xs text-zinc-500">"Detect automatically" answers in the caller's language.</p>
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="speed">
-              <AccordionTrigger icon={Gauge}>Speed and call length</AccordionTrigger>
-              <AccordionContent className="space-y-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between"><Label htmlFor="speed">Speaking speed</Label><span className="num text-zinc-700">{Number(draft.speed).toFixed(2)}×</span></div>
-                  <input id="speed" type="range" min="0.75" max="1.5" step="0.05" disabled={ro} value={draft.speed} onChange={(e) => set("speed", Number(e.target.value))} className="w-full accent-brand-600" />
-                  <p className="text-xs text-zinc-500">Applies to OpenAI voices. Grok voices speak at their normal pace.</p>
-                </div>
-                <Field label="Max call length (minutes)" id="maxm">
-                  <Input id="maxm" type="number" min={1} max={120} className="num w-28" disabled={ro} value={draft.max_minutes} onChange={(e) => set("max_minutes", Number(e.target.value))} />
-                </Field>
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="knowledge">
-              <AccordionTrigger icon={BookOpen}>Knowledge base</AccordionTrigger>
-              <AccordionContent><AgentKnowledge docs={kbDocs} value={draft.knowledge} onChange={(v) => set("knowledge", v)} ro={ro} /></AccordionContent>
-            </AccordionItem>
+          <div className="pt-4 text-sm font-medium">Global settings</div>
+          <Accordion type="multiple" defaultValue={["kb"]}>
+            <GlobalSettings draft={draft} set={set} ro={ro} docs={kbDocs} voices={voices} hoursUI={hoursUI} schoolId={me.schoolId} agentId={id} />
             {renderMore()}
           </Accordion>
         </aside>
@@ -311,20 +253,6 @@ export default function AgentEditor() {
         )}
       </AlertDialog>
       <TestAgent open={testing} onClose={() => setTesting(false)} schoolId={me.schoolId} agent={saved} dirty={dirty} draft={dirty ? Object.fromEntries(changed.map((k) => [k, draft[k]])) : null} />
-    </div>
-  );
-}
-
-// Single prompt or conversational flow. Switching keeps both; only the active one is used.
-function ModeSwitch({ value, onChange, ro }) {
-  return (
-    <div role="radiogroup" aria-label="How the agent is built" className="inline-flex h-8 items-stretch overflow-hidden rounded-md border border-zinc-200 bg-white text-sm">
-      {[["single_prompt", "Single prompt", FileText], ["flow", "Flow", Workflow]].map(([k, l, Icon], i) => (
-        <button key={k} type="button" role="radio" aria-checked={value === k} disabled={ro && value !== k} onClick={() => !ro && onChange(k)}
-          className={"inline-flex items-center gap-1.5 px-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-900 " + (i ? "border-l border-zinc-200 " : "") + (value === k ? (k === "flow" ? "bg-violet-50 text-violet-800" : "bg-blue-50 text-blue-800") : "text-zinc-600 hover:bg-zinc-50")}>
-          <Icon className="h-3.5 w-3.5" />{l}
-        </button>
-      ))}
     </div>
   );
 }

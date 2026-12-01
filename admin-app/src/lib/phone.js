@@ -6,7 +6,7 @@ export const OUTCOME_LABEL = {
 export const END_REASON_LABEL = {
   hangup: "Caller hung up", caller_hangup: "Caller hung up", agent_hangup: "Agent hung up", transferred: "Transferred", after_hours: "After hours",
   voicemail: "Voicemail reached", no_answer: "No answer", busy: "Busy", failed: "Failed", canceled: "Canceled", max_duration: "Max length reached",
-  carrier_error: "Carrier error", user_ended: "Chat closed by user", client_closed: "Chat window closed", silence: "Silence timeout", upstream_closed: "Voice service closed",
+  carrier_error: "Carrier error", user_ended: "Chat closed by user", opt_out: "Caller opted out", silence: "Silence timeout", client_closed: "Chat window closed", upstream_closed: "Voice service closed",
   upstream_unavailable: "Voice service unavailable", token_expired: "Sign-in expired", completed: "Ended", provider_closed: "Voice service closed", transfer_failed: "Transfer failed", call_ended: "Call ended",
 };
 export const STATUS_TONE = { completed: "green", in_progress: "green", transferring: "amber", ringing: "neutral", queued: "neutral", voicemail: "amber", no_answer: "red", busy: "red", failed: "red", canceled: "neutral" };

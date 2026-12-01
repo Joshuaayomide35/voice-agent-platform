@@ -17,6 +17,7 @@ const { applyAgent, hoursBlock } = require("../runtime");
 const { ulawToPcm24k, pcm24kToUlaw } = require("./audio");
 const { fillSchool } = require("./routing");
 const crmTools = require("../crm/tools");
+const { vadFor, transcriptionFor, settingsOf, redact, deliverAgentWebhook } = require("../agent-settings");
 
 const MAX_TOOL_OUTPUT = 12000;
 const PCM_BYTES_PER_SEC = 24000 * 2;
@@ -72,7 +73,27 @@ class PhoneCall {
     const c = this.call;
     return { id: c.id, direction: c.direction, from: c.from_number, to: c.to_number, agent_id: this.agent.id, agent_name: this.agent.name, campaign_id: c.campaign_id || null, ...extra };
   }
-  emit(event, data) { if (this.d.events) this.d.events.emit(this.call.school_id, event, data, { crmSchoolId: this.school.crm_school_id }); }
+  emit(event, data) {
+    if (this.d.events) this.d.events.emit(this.call.school_id, event, data, { crmSchoolId: this.school.crm_school_id });
+    deliverAgentWebhook({ fetchImpl: this.d.fetchImpl, agent: this.agent, schoolId: this.call.school_id, event, data }).catch(() => {});
+  }
+  // Post call memory (Global settings): what this caller talked about last time.
+  async memoryBlock() {
+    const m = settingsOf(this.agent).memory;
+    if (!m.enabled) return "";
+    const number = this.call.direction === "inbound" ? this.call.from_number : this.call.to_number;
+    const past = await this.d.tel.calls.recentFor(this.call.school_id, number, { days: m.days, excludeId: this.call.id }).catch(() => []);
+    if (!past.length) return "";
+    const lines = past.map((p) => `- ${new Date(p.created_at).toISOString().slice(0, 10)}: ${p.summary}${p.extracted ? " Details: " + JSON.stringify(p.extracted) : ""}`);
+    return "\n\n## This caller's earlier calls (last " + m.days + " days)\nUse this to pick up where you left off. Don't read it out; mention it only if it helps.\n" + lines.join("\n");
+  }
+  // Silence timeout (Global settings > Call settings): no speech either way for N seconds ends the call.
+  touch() {
+    clearTimeout(this.timers.silence);
+    if (this.state !== "live") return;
+    const sec = settingsOf(this.agent).call.silence_timeout_sec;
+    this.timers.silence = setTimeout(() => { if (this.state === "live" && !this.transferring && Date.now() - this.playUntil > 1000) { this.action("tool", "silence_timeout", { seconds: sec }, {}, true); this.hangup("silence"); } else this.touch(); }, sec * 1000);
+  }
 
   // ---------- setup ----------
   async start(handoff) {
@@ -96,7 +117,7 @@ class PhoneCall {
     this.vars = vars;
     const transcript = handoff ? await this.transcriptText() : "";
     this.instructions = fill(fillSchool(pr ? pr.instructions : this.agent.instructions + hoursBlock(this.agent, this.school), this.school), vars) +
-      phoneBlock({ mode: this.mode, call: this.call, transfers: this.transfers, agent: this.agent, contact: this.contact, handoff, transcript }) + this.crmBlock();
+      phoneBlock({ mode: this.mode, call: this.call, transfers: this.transfers, agent: this.agent, contact: this.contact, handoff, transcript }) + this.crmBlock() + (handoff ? "" : await this.memoryBlock());
     this.handoff = handoff || null;
     if (this.o.transport === "sip") return this.startSip();
     return this.connectProvider();
@@ -171,7 +192,7 @@ class PhoneCall {
       return { type: "session.update", session: {
         type: "realtime", instructions: this.instructions, output_modalities: ["audio"], tools, tool_choice: "auto",
         audio: {
-          input: { format: { type: "audio/pcm", rate: 24000 }, transcription: { model: "gpt-4o-mini-transcribe" }, turn_detection: { type: "server_vad" } },
+          input: { format: { type: "audio/pcm", rate: 24000 }, transcription: transcriptionFor(this.agent), turn_detection: vadFor(this.agent) },
           output: { format: { type: "audio/pcm", rate: 24000 }, voice: this.voice, ...(this.settings.speed && Number(this.settings.speed) !== 1 ? { speed: Number(this.settings.speed) } : {}) },
         },
       } };
@@ -240,6 +261,7 @@ class PhoneCall {
     const max = Math.max(1, Number(this.agent.max_minutes) || 20) * 60000;
     clearTimeout(this.timers.max);
     this.timers.max = setTimeout(() => { this.action("tool", "max_duration", {}, {}, true); this.hangup("max_duration"); }, max);
+    this.touch();
     log.info("phone_call_live", { cid: this.id, provider: this.provider, mode: this.mode, transport: this.o.transport });
   }
 
@@ -257,6 +279,7 @@ class PhoneCall {
     let m; try { m = JSON.parse(String(data)); } catch (_) { return; }
     switch (m.type) {
       case "input_audio_buffer.speech_started":
+        this.touch();
         // Barge-in: drop what the caller has not heard yet.
         if (this.o.transport === "relay" && this.o.ws && this.streamSid) this.o.ws.send(this.d.carrier.media.clear(this.streamSid));
         this.playUntil = Date.now();
@@ -299,7 +322,9 @@ class PhoneCall {
     if (role === "user") { this.userTurns++; this.lastUser = content; }
     this.liveLog.push({ role, content: String(content || "").slice(0, 2000), at: new Date().toISOString() });
     if (this.liveLog.length > 300) this.liveLog.shift();
-    this.queue(() => this.d.tel.calls.addMessage(c.school_id, c.id, { role, content, agent_name: role === "agent" ? this.agent.name : null }));
+    const stored = settingsOf(this.agent).security.pii_redaction ? redact(content) : content;
+    this.queue(() => this.d.tel.calls.addMessage(c.school_id, c.id, { role, content: stored, agent_name: role === "agent" ? this.agent.name : null }));
+    this.touch();
   }
   action(kind, name, input, output, ok = true) {
     const c = this.call;
@@ -335,6 +360,7 @@ class PhoneCall {
       }
       if (name === "end_call") {
         this.action("tool", "end_call", args, {});
+        if (args && args.reason === "opt_out") { this.optOut = true; this.d.tel.calls.update(this.call.school_id, this.call.id, { end_reason: "opt_out" }).catch(() => {}); }
         this.endAfterSpeech = true;
         this.pending.delete(callId);
         this.send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: "{\"ok\":true}" } });

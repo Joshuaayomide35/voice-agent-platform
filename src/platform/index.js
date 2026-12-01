@@ -308,6 +308,28 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     // ---- Phase 5 reports (school scope checked inside) ----
     if (parts[0] === "reports") return reports.route(req, res, parts.slice(1), ctx, actor, auditCtx);
 
+    // ---- Platform Settings > Telephony (Twilio): status and a live connection test ----
+    if (parts[0] === "admin" && parts[1] === "telephony") {
+      if (!ctx.isSuper) return send(res, 403, { error: "forbidden" });
+      const tw = telephony && telephony.carriers ? telephony.carriers.get("twilio") : null;
+      if (telephony && telephony.warm) await telephony.warm().catch(() => {});
+      const sidRaw = process.env.TWILIO_ACCOUNT_SID || "";
+      const base = String(process.env.TELEPHONY_PUBLIC_URL || "").replace(/\/$/, "");
+      const info = { configured: !!(tw && tw.configured("TWILIO")), account_sid: sidRaw ? sidRaw.slice(0, 4) + "••••••••" + sidRaw.slice(-4) : "",
+        source: process.env.AZURE_KEY_VAULT_URL ? "Key Vault or server settings" : "Server settings (.env / Render)", public_url: base,
+        voice_url: base ? base + "/twilio/voice" : "", status_url: base ? base + "/twilio/status" : "" };
+      if (!parts[2] && m === "GET") return send(res, 200, info);
+      if (parts[2] === "test" && m === "POST") {
+        if (!info.configured) return send(res, 200, { ...info, ok: false, problems: ["Twilio isn't set up: add TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN to Key Vault or the server settings."] });
+        try {
+          const a = await tw.account("TWILIO");
+          await auditCtx(null, "telephony.tested", "telephony", null, null, { ok: true, type: a.type });
+          return send(res, 200, { ...info, ok: true, account: { friendly_name: a.friendly_name, status: a.status, type: a.type } });
+        } catch (e) { return send(res, 200, { ...info, ok: false, problems: e.problems || [e.message] }); }
+      }
+      return send(res, 404, { error: "not_found" });
+    }
+
     // ---- super admin ----
     if (parts[0] === "admin") {
       requireSuper(ctx);

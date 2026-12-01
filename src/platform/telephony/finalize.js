@@ -3,6 +3,7 @@
 // needs-attention flag. Safe to run twice (the second run does nothing).
 const log = require("../../log");
 const { parse: parseSummary, pick } = require("../../summarize");
+const { extractionInstruction, cleanExtracted } = require("../agent-settings");
 
 const OUTCOMES = ["booked", "info_given", "message_taken", "callback_requested", "transferred", "voicemail", "not_interested", "no_answer", "other"];
 
@@ -40,7 +41,7 @@ function costOf({ seconds, direction, provider, transferSeconds = 0 }, r = rates
 function createCallSummarizer({ env, fetchImpl = globalThis.fetch, timeoutMs = 25000 }) {
   const t = pick({ model: env.summaryModel || "", provider: env.summaryProvider, xaiKey: env.xaiKey, xaiBase: env.xaiApiBase, openaiKey: env.openaiKey });
   if (!t || !fetchImpl) return null;
-  return async function summarizeCall(messages, actions) {
+  return async function summarizeCall(messages, actions, fields) {
     const lines = messages.map((m) => (m.role === "user" ? "Caller: " : m.role === "agent" ? "Agent" + (m.agent_name ? " (" + m.agent_name + ")" : "") + ": " : "[") + String(m.content).slice(0, 1500) + (m.role === "system" ? "]" : ""));
     if (lines.length < 1) return null;
     let text = lines.join("\n");
@@ -51,7 +52,7 @@ function createCallSummarizer({ env, fetchImpl = globalThis.fetch, timeoutMs = 2
       const r = await fetchImpl(t.url, {
         method: "POST", signal: ctrl.signal,
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + t.key },
-        body: JSON.stringify({ model: t.model, temperature: 0.2, max_tokens: 400, ...(t.json ? { response_format: { type: "json_object" } } : {}), messages: [{ role: "system", content: SYSTEM }, { role: "user", content: text }] }),
+        body: JSON.stringify({ model: t.model, temperature: 0.2, max_tokens: fields && fields.length ? 700 : 400, ...(t.json ? { response_format: { type: "json_object" } } : {}), messages: [{ role: "system", content: SYSTEM + extractionInstruction(fields) }, { role: "user", content: text }] }),
       });
       if (!r.ok) { log.warn("call_summary_failed", { status: r.status }); return null; }
       const j = await r.json();
@@ -59,8 +60,9 @@ function createCallSummarizer({ env, fetchImpl = globalThis.fetch, timeoutMs = 2
       const out = parseSummary(raw);
       if (!out) return null;
       let outcome = null;
-      try { const o = JSON.parse(String(raw).match(/\{[\s\S]*\}/)[0]).outcome; if (OUTCOMES.includes(o)) outcome = o; } catch (_) {}
-      return { ...out, outcome };
+      let extracted = null;
+      try { const j2 = JSON.parse(String(raw).match(/\{[\s\S]*\}/)[0]); if (OUTCOMES.includes(j2.outcome)) outcome = j2.outcome; extracted = cleanExtracted(fields, j2.extracted); } catch (_) {}
+      return { ...out, outcome, extracted };
     } catch (e) { log.warn("call_summary_error", { code: e.name }); return null; }
     finally { clearTimeout(timer); }
   };
@@ -76,7 +78,7 @@ function outcomeFromActions(actions, call) {
   return null;
 }
 
-async function finalizeCall({ tel, schoolId, callId, status, endReason, endedAt = new Date(), summarizeCall, rateTable }) {
+async function finalizeCall({ tel, schoolId, callId, status, endReason, endedAt = new Date(), summarizeCall, rateTable, fields }) {
   const call = await tel.calls.get(schoolId, callId);
   if (!call) return null;
   if (call.ended_at && call.summary != null) return call;   // already done
@@ -89,7 +91,7 @@ async function finalizeCall({ tel, schoolId, callId, status, endReason, endedAt 
 
   let ai = null;
   if (summarizeCall && messages.length) {
-    try { ai = await summarizeCall(messages, actions); } catch (_) { ai = null; }
+    try { ai = await summarizeCall(messages, actions, fields && fields.length ? fields : undefined); } catch (_) { ai = null; }
   }
   const failedTransfer = actions.some((a) => a.kind === "transfer_human" && a.ok === false);
   const outcome = (ai && ai.outcome) || outcomeFromActions(actions, { ...call, status: finalStatus }) || (messages.length ? "other" : null);
@@ -109,6 +111,7 @@ async function finalizeCall({ tel, schoolId, callId, status, endReason, endedAt 
     outcome,
     callback_requested: callback,
     needs_attention: !!needsAttention,
+    ...(ai && ai.extracted ? { extracted: ai.extracted } : {}),
   });
 }
 

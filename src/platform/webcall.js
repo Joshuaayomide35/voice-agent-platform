@@ -15,6 +15,7 @@ const crypto = require("crypto");
 const log = require("../log");
 const { applyAgent } = require("./runtime");
 const { fillSchool } = require("./telephony/routing");
+const { vadFor, transcriptionFor, settingsOf, redact } = require("./agent-settings");
 
 const TTL_MS = 10 * 60 * 1000;      // a test call can run 10 minutes
 const MAX_CALLS = 200;
@@ -81,7 +82,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
         type: "realtime", model: sess.model, instructions: sess.instructions,
         output_modalities: ["audio"],
         audio: {
-          input: { transcription: { model: "gpt-4o-mini-transcribe" }, turn_detection: { type: "server_vad", silence_duration_ms: 500 } },
+          input: { transcription: transcriptionFor(agent), turn_detection: vadFor(agent) },
           output: { voice: sess.voice, speed: Math.max(0.25, Math.min(1.5, sess.speed)) },
         },
         tools: TOOLS, tool_choice: "auto",
@@ -98,7 +99,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
     if (!r.ok) throw openaiError(r.status, data);
     const id = crypto.randomUUID();
     sweep();
-    calls.set(id, { id, schoolId: sid, agentId: agent.id, agentName: agent.name, version: agent.version, by: actor ? actor.email : null, started: Date.now(), expires: Date.now() + TTL_MS,
+    calls.set(id, { id, schoolId: sid, agentId: agent.id, agentName: agent.name, pii: settingsOf(agent).security.pii_redaction, version: agent.version, by: actor ? actor.email : null, started: Date.now(), expires: Date.now() + TTL_MS,
       kb: sess.scoped.kb, rows: sess.scoped.rows, docs: sess.docs, queries: [], ended: false });
     log.info("web_call_started", { agentId: agent.id, guides: sess.docs.length });
     return {
@@ -108,6 +109,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
       model: sess.model, voice: sess.voice, greeting: sess.greeting,
       calls_url: "https://api.openai.com/v1/realtime/calls",
       knowledge: sess.docs, strict: !!(agent.knowledge && agent.knowledge.strict), mode: agent.mode || "single_prompt", version: agent.version,
+      silence_timeout_sec: settingsOf(agent).call.silence_timeout_sec,
     };
   }
 
@@ -152,7 +154,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
     if (c.ended) return { ok: true, call_id: c.savedId || null, queries: c.queries };
     c.ended = true;
     const lines = (Array.isArray(b && b.transcript) ? b.transcript : []).slice(-300)
-      .map((l) => ({ role: l && l.role === "user" ? "user" : "agent", content: String((l && l.content) || "").slice(0, 2000), at: l && l.at }))
+      .map((l) => ({ role: l && l.role === "user" ? "user" : "agent", content: (c.pii ? redact : String)(String((l && l.content) || "").slice(0, 2000)), at: l && l.at }))
       .filter((l) => l.content.trim());
     const tel = getTel();
     if (tel && lines.length) {

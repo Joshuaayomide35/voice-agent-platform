@@ -492,3 +492,9 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- Explicit scope of every guide (always in step with school_id / agent_id).
 ALTER TABLE platform.kb_documents ADD COLUMN IF NOT EXISTS scope text GENERATED ALWAYS AS (
   CASE WHEN school_id IS NULL THEN 'global' WHEN agent_id IS NULL THEN 'school_shared' ELSE 'agent_only' END) STORED;
+
+-- Agent global settings (speech, transcription, call, security, post-call
+-- extraction, memory, agent webhook): one versioned jsonb. See src/platform/agent-settings.js.
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- Post-call extraction results (the agent's extraction fields).
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS extracted jsonb;

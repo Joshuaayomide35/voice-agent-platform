@@ -38,6 +38,19 @@ function createTwilio({ env = process.env, fetchImpl = globalThis.fetch, lookup 
     return want.length === got.length && crypto.timingSafeEqual(want, got);
   }
 
+  // Plain-language Twilio errors for the admin app (trial limits, regulatory bundles...).
+  function twilioMessage(status, j) {
+    const code = Number(j && j.code), msg = String((j && j.message) || "");
+    if (status === 401 || code === 20003) return "Twilio rejected the Account SID / Auth Token. Check TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN.";
+    if (/trial/i.test(msg) || code === 21404 || code === 21452) return "This Twilio account is a trial account, which can only hold one phone number (and can only call verified numbers). Upgrade the Twilio account to buy more numbers.";
+    if ([21631, 21649, 21615, 21612, 21650, 21651].includes(code) || /bundle|regulat|address/i.test(msg)) return "This country needs a regulatory bundle or address on the Twilio account before numbers can be bought. Add it in the Twilio console (Phone Numbers > Regulatory Compliance), then try again.";
+    if (code === 21422 || /not available/i.test(msg)) return "That number was just taken. Search again and pick another one.";
+    if (code === 20404) return "Twilio couldn't find that number or resource.";
+    if (status === 429) return "Twilio is rate limiting requests. Wait a moment and try again.";
+    return "Twilio said: " + (msg || "error " + status) + (code ? ` (code ${code})` : "");
+  }
+  function twilioStatus(status, j) { return status === 401 ? 502 : status === 429 ? 429 : status >= 400 && status < 500 ? 400 : 502; }
+
   async function api(ref, method, path, form) {
     const c = credentials(ref);
     if (!c) throw Object.assign(new Error("Twilio is not set up (" + ref + "_ACCOUNT_SID / " + ref + "_AUTH_TOKEN)."), { code: "carrier_not_configured", status: 503 });
@@ -49,7 +62,7 @@ function createTwilio({ env = process.env, fetchImpl = globalThis.fetch, lookup 
         headers: { Authorization: "Basic " + Buffer.from(c.accountSid + ":" + c.authToken).toString("base64"), ...(body ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw Object.assign(new Error("Twilio: " + (j.message || "error " + r.status)), { code: "carrier_error", status: 502, carrierCode: j.code });
+      if (!r.ok) throw Object.assign(new Error("Twilio: " + (j.message || "error " + r.status)), { code: "carrier_error", status: twilioStatus(r.status, j), carrierCode: j.code, problems: [twilioMessage(r.status, j)] });
       return j;
     } finally { clearTimeout(t); }
   }
@@ -103,13 +116,23 @@ function createTwilio({ env = process.env, fetchImpl = globalThis.fetch, lookup 
       return (j.incoming_phone_numbers || []).map((n) => ({ sid: n.sid, e164: n.phone_number, label: n.friendly_name || "", voiceUrl: n.voice_url || "" }));
     },
     // Numbers for sale. country: ISO code (US, CA, GB...), areaCode: digits, contains: digits/letters.
-    async searchAvailable(ref, { country = "US", areaCode, contains } = {}) {
+    // The account itself (Telephony settings: test connection). Never returns the token.
+    async account(ref = "TWILIO") {
+      const c = credentials(ref);
+      if (!c) return { configured: false };
+      const j = await api(ref, "GET", ".json");
+      return { configured: true, sid: c.accountSid, friendly_name: j.friendly_name || "", status: j.status || "", type: j.type || "" };
+    },
+    async searchAvailable(ref, { country = "US", areaCode, contains, type = "Local" } = {}) {
       const qs = new URLSearchParams({ PageSize: "20", VoiceEnabled: "true" });
       if (areaCode) qs.set("AreaCode", String(areaCode).replace(/\D/g, "").slice(0, 3));
       if (contains) qs.set("Contains", String(contains).replace(/[^0-9A-Za-z*]/g, "").slice(0, 10));
       const cc = /^[A-Z]{2}$/.test(country) ? country : "US";
-      const j = await api(ref, "GET", "/AvailablePhoneNumbers/" + cc + "/Local.json?" + qs);
-      return (j.available_phone_numbers || []).map((n) => ({ e164: n.phone_number, label: n.friendly_name || "", locality: [n.locality, n.region].filter(Boolean).join(", ") }));
+      const kind = ["Local", "TollFree", "Mobile"].includes(type) ? type : "Local";
+      if (kind === "TollFree") qs.delete("AreaCode");
+      const j = await api(ref, "GET", "/AvailablePhoneNumbers/" + cc + "/" + kind + ".json?" + qs);
+      return (j.available_phone_numbers || []).map((n) => ({ e164: n.phone_number, label: n.friendly_name || "", locality: [n.locality, n.region].filter(Boolean).join(", "), type: kind,
+        sms: !!(n.capabilities && (n.capabilities.SMS || n.capabilities.sms)), address_required: n.address_requirements && n.address_requirements !== "none" ? n.address_requirements : null }));
     },
     async buyNumber(ref, { e164, voiceUrl, statusUrl, label }) {
       const j = await api(ref, "POST", "/IncomingPhoneNumbers.json", { PhoneNumber: e164, FriendlyName: label || undefined, VoiceUrl: voiceUrl, VoiceMethod: "POST", StatusCallback: statusUrl, StatusCallbackMethod: "POST" });

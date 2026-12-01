@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { AgentKnowledge, DocChecklist } from "@/components/KnowledgePicker";
+import { DocChecklist } from "@/components/KnowledgePicker";
+import { TransitionFlexibility } from "@/components/GlobalSettings";
 
 // Conversational flow editor: node palette (left), canvas (middle), inspector
 // with Global settings and Node settings (right). The flow is plain data
@@ -179,13 +180,13 @@ export default function FlowEditor({ draft, set, ro, docs, agents, voiceBar, mor
         <Tabs value={tab} onValueChange={setTab}>
           <div className="sticky top-0 z-10 border-b border-zinc-200 bg-white px-4 pt-3"><TabsList><TabsTrigger value="global">Global settings</TabsTrigger><TabsTrigger value="node" disabled={!node}>Node settings</TabsTrigger></TabsList></div>
           <TabsContent value="global" className="space-y-6 p-4">
+            <TransitionFlexibility draft={draft} set={set} ro={ro} />
             <section className="space-y-2"><h3 className="text-sm font-medium">Voice & language</h3>{voiceBar}</section>
             <section className="space-y-1.5">
               <div className="flex items-center justify-between"><Label htmlFor="gp">Global prompt</Label><span className="num text-xs text-zinc-500">{(flow.global_prompt || "").length.toLocaleString()}</span></div>
               <Textarea id="gp" rows={10} disabled={ro} spellCheck={false} value={flow.global_prompt || ""} onChange={(e) => setFlow({ ...flow, global_prompt: e.target.value })} className="text-[13px] leading-6" placeholder="Who the agent is and how it talks. Applies in every step." />
               <p className="text-xs text-zinc-500">Variables: {VARS.map((v) => <code key={v} className="num mr-1.5 rounded bg-zinc-100 px-1 text-zinc-700">{`{{${v}}}`}</code>)} and any variable an Extract Variable step collects.</p>
             </section>
-            <section className="space-y-2"><h3 className="text-sm font-medium">Knowledge base</h3><AgentKnowledge docs={docs} value={draft.knowledge} onChange={(v) => set("knowledge", v)} ro={ro} /></section>
             {more && <section className="-mx-4 border-t border-zinc-200 px-4">{more}</section>}
           </TabsContent>
           <TabsContent value="node" className="p-4">

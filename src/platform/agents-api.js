@@ -13,6 +13,7 @@ const { OPENAI_VOICES } = require("../providers");
 const { toGuide } = require("../kb-docs");
 const { cleanName, kindOf } = require("../kb-media");
 const { cleanFlow, cleanKnowledge, starterFlow, blankFlow } = require("./flow");
+const { cleanSettings, agentWebhookSecret } = require("./agent-settings");
 
 const MEDIA_MAX = 50 * 1024 * 1024, DOC_MAX = 20 * 1024 * 1024;
 const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf" };
@@ -94,6 +95,7 @@ function agentInput(b, { partial }) {
   if (has("mode")) { if (!["single_prompt", "flow"].includes(b.mode)) throw bad(400, "Pick Single prompt or Conversational flow."); o.mode = b.mode; }
   if (has("flow")) o.flow = cleanFlow(b.flow);
   if (has("knowledge")) o.knowledge = cleanKnowledge(b.knowledge);
+  if (has("settings")) o.settings = cleanSettings(b.settings);
   if (o.mode === "flow" && has("flow") && (!o.flow || !o.flow.nodes.some((n) => n.type !== "note"))) throw bad(400, "A conversational flow needs at least one step.");
   return o;
 }
@@ -209,7 +211,8 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         const b = await readBody(req);
         const input = agentInput(b, { partial: true });
         if (agent.type === "in_app_assistant") delete input.type;
-        if (input.mode === "flow" && input.flow === undefined && !agent.flow) input.flow = starterFlow(agent.instructions);
+        // Single prompt or conversational flow is chosen once, when the agent is created.
+        if (input.mode !== undefined && input.mode !== (agent.mode || "single_prompt")) throw bad(400, "An agent's type (single prompt or conversational flow) can't be changed. Create a new agent instead.");
         await checkKnowledge(sid, id, input);
         const r = await store.agents.update(sid, id, input, actor, str(b.note, 200));
         if (r.changed) await audit("agent.updated", "agent", id, { version: agent.version }, { version: r.agent.version, fields: Object.keys(input).filter((k) => JSON.stringify(input[k]) !== JSON.stringify(agent[k])) });
@@ -246,6 +249,8 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
           return send(res, 200, { agent: r.agent, changed: r.changed, versions: await store.agents.versions(sid, id) });
         }
       }
+      // Signing secret for this agent's own webhook (Global settings > Webhook settings).
+      if (sub2 === "webhook-secret" && m === "GET") return send(res, 200, { secret: agentWebhookSecret(id) });
       // Guides this agent can attach, and which are attached now.
       if (sub2 === "knowledge" && m === "GET") {
         const docs = await store.kb.attachable(sid, id);
@@ -260,8 +265,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
           let use = agent;
           if (b && b.draft && typeof b.draft === "object") {
             const input = agentInput({ ...b.draft, name: b.draft.name || agent.name }, { partial: true });
-            delete input.type;
-            if (input.mode === "flow" && input.flow === undefined && !agent.flow) input.flow = starterFlow(agent.instructions);
+            delete input.type; delete input.mode;
             await checkKnowledge(sid, id, input);
             use = { ...agent, ...input, id: agent.id, school_id: agent.school_id, version: agent.version };
           }

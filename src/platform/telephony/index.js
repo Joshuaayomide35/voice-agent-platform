@@ -10,6 +10,7 @@
 //   WS   /twilio/stream           live audio (Twilio Media Streams)
 //   POST /openai/sip              OpenAI "realtime.call.incoming" (SIP direct mode)
 const crypto = require("crypto");
+const { settingsOf, deliverAgentWebhook } = require("../agent-settings");
 const WebSocket = require("ws");
 const log = require("../../log");
 const { telephonyStore, isUuid } = require("./store");
@@ -69,12 +70,20 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
   async function finalize(call, { status, endReason } = {}) {
     if (finalizing.has(call.id)) return finalizing.get(call.id);
     const p = (async () => {
-      const done = await finalizeCall({ tel, schoolId: call.school_id, callId: call.id, status, endReason, endedAt: now(), summarizeCall: summarize, rateTable });
+      // The agent's post-call extraction fields (Global settings).
+      const agentRow = call.agent_id ? await store.agents.get(call.school_id, call.agent_id).catch(() => null) : null;
+      const fields = agentRow ? settingsOf(agentRow).extraction : [];
+      const done = await finalizeCall({ tel, schoolId: call.school_id, callId: call.id, status, endReason, endedAt: now(), summarizeCall: summarize, rateTable, fields });
       if (done && done.contact_id) await settleContact(done).catch((e) => log.warn("contact_settle_failed", { code: e.code || e.name }));
       if (done && events) {
         const pub = publicCall(done);
         await events.emit(done.school_id, "call.ended", { call: pub });
         if (done.needs_attention) await events.emit(done.school_id, "needs_attention", { call: pub });
+      }
+      if (done && agentRow) {
+        const pub = publicCall(done);
+        deliverAgentWebhook({ fetchImpl, agent: agentRow, schoolId: done.school_id, event: "call.ended", data: { call: { ...pub, extracted: done.extracted || null } } }).catch(() => {});
+        if (done.needs_attention) deliverAgentWebhook({ fetchImpl, agent: agentRow, schoolId: done.school_id, event: "needs_attention", data: { call: pub } }).catch(() => {});
       }
       // Phase 5: usage roll-up and email alerts (never block the call end).
       if (done && onFinalized) await Promise.resolve(onFinalized(done)).catch((e) => log.warn("after_call_failed", { code: e.code || e.name }));
@@ -119,7 +128,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     try {
       const dialTo = number.source === "sip" && number.sip_uri ? "sip:" + to + "@" + String(number.sip_uri).replace(/^sips?:/, "").replace(/^[^@]*@/, "") : to;
       const callerId = number.source === "forwarded" && number.caller_id_status === "verified" && number.caller_id_e164 ? number.caller_id_e164 : number.e164;
-      const r = await carrier.createCall(number.credential_ref, { to: dialTo, from: callerId, answerUrl: base + "/twilio/outbound" + q, statusUrl: base + "/twilio/status" + q, detectMachine: !!campaign });
+      const r = await carrier.createCall(number.credential_ref, { to: dialTo, from: callerId, answerUrl: base + "/twilio/outbound" + q, statusUrl: base + "/twilio/status" + q, detectMachine: !!campaign && settingsOf(agent).call.voicemail_detection });
       return tel.calls.update(schoolId, call.id, { carrier_call_sid: r.callSid, status: r.status === "queued" ? "queued" : r.status });
     } catch (e) {
       await tel.calls.update(schoolId, call.id, { status: "failed", end_reason: "carrier_error" });
@@ -451,7 +460,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
       if (id === "available" && m === "GET") {
         await warm();
         if (!twilio.configured("TWILIO")) return send(res, 200, { numbers: [], configured: false });
-        return send(res, 200, { configured: true, numbers: await twilio.searchAvailable("TWILIO", { country: (u.searchParams.get("country") || "US").toUpperCase(), areaCode: u.searchParams.get("area_code"), contains: u.searchParams.get("contains") }) });
+        return send(res, 200, { configured: true, numbers: await twilio.searchAvailable("TWILIO", { country: (u.searchParams.get("country") || "US").toUpperCase(), areaCode: u.searchParams.get("area_code"), contains: u.searchParams.get("contains"), type: u.searchParams.get("type") || "Local" }) });
       }
       if (id === "buy" && m === "POST") {
         const b = await readBody(req);
