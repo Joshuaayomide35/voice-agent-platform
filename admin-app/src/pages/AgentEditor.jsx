@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { Status, Tag } from "@/components/ui/status";
 import TestAgent from "@/components/TestAgent";
+import AgentControlBar from "@/components/AgentControlBar";
 
 const FIELDS = ["name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
   "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message"];
@@ -106,7 +107,7 @@ export default function AgentEditor() {
         {editable && <Button variant="outline" size="sm" onClick={() => setTesting(true)}><Play />Test agent</Button>}
         {editable && <Button size="sm" onClick={save} disabled={!dirty || busy}>{busy ? "Saving…" : "Save"}</Button>}
       </div>
-      <MetaRow agent={saved} />
+      <MetaRow agent={saved}><AgentControlBar draft={draft} set={set} voices={voices} ro={ro} /></MetaRow>
       {error && <div className="border-b border-zinc-200 px-4 py-2"><Problems error={error} /></div>}
 
       {/* split panes */}
@@ -289,15 +290,14 @@ export default function AgentEditor() {
   );
 }
 
-function MetaRow({ agent }) {
+// Control bar: model, voice and language pills (left), last edit and the agent id (right).
+function MetaRow({ agent, children }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="flex h-9 shrink-0 items-center gap-4 border-b border-zinc-200 bg-zinc-50 px-4 text-xs text-zinc-500">
-      <span>Provider <span className="text-zinc-800">{agent.provider === "openai" ? "OpenAI" : "Grok"}</span></span>
-      <span>Voice <span className="text-zinc-800">{cap(agent.provider === "openai" ? agent.openai_voice : agent.voice)}</span></span>
-      <span>Max call <span className="num text-zinc-800">{agent.max_minutes} min</span></span>
-      <span className="hidden sm:inline">Edited <span className="num text-zinc-800">{formatTime(agent.updated_at)}</span></span>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-zinc-500">
+      {children}
       <div className="flex-1" />
+      <span className="hidden sm:inline">Edited <span className="num text-zinc-800">{formatTime(agent.updated_at)}</span></span>
       <button className="num inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-zinc-600 hover:text-zinc-900" onClick={async () => { try { await navigator.clipboard.writeText(agent.id); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch (_) {} }}>
         {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}ID
       </button>
