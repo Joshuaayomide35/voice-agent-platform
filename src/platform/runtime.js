@@ -9,6 +9,7 @@
 // agent's own guides + its school's shared guides + global guides.
 const log = require("../log");
 const { createKB } = require("../kb");
+const { agentPrompt, strictBlock, knowledgeIds, cleanKnowledge } = require("./flow");
 
 const DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
 
@@ -46,18 +47,32 @@ function applyAgent(base, agent, school) {
 function createRuntime({ store }) {
   const cache = new Map(); // "school:agent" -> { stamp, kb }
 
-  async function kbFor(schoolId, agentId) {
-    const key = schoolId + ":" + agentId;
-    const stamp = await store.kb.stamp(schoolId, agentId);
+  // The agent's knowledge, limited by its knowledge setting (see store.kb.forAgent).
+  // agentOrId: the agent row (preferred: uses its attached guides) or its id.
+  async function scoped(schoolId, agentOrId) {
+    const agent = typeof agentOrId === "object" && agentOrId ? agentOrId : null;
+    const agentId = agent ? agent.id : agentOrId;
+    const k = agent ? { ...cleanKnowledge(agent.knowledge), ids: knowledgeIds(agent) } : null;
+    const key = schoolId + ":" + agentId + ":" + (k ? k.mode + ":" + k.ids.join(",") : "school");
+    const stamp = await store.kb.stamp(schoolId, agentId, k);
     const hit = cache.get(key);
-    if (hit && hit.stamp === stamp) return hit.kb;
-    const rows = await store.kb.forAgent(schoolId, agentId);
+    if (hit && hit.stamp === stamp) return hit;
+    const rows = await store.kb.forAgent(schoolId, agentId, k);
     const items = rows.map((r) => ({ file: (r.folder ? r.folder + "/" : "") + r.name, raw: r.content }));
     const kb = createKB({ source: () => ({ stamp, items }) });
     kb.docs();
     if (cache.size > 500) cache.clear();
-    cache.set(key, { stamp, kb });
-    return kb;
+    const entry = { stamp, kb, rows, titles: new Map(rows.map((r) => [r.id, r.title || r.name])) };
+    cache.set(key, entry);
+    return entry;
+  }
+  async function kbFor(schoolId, agentOrId) { return (await scoped(schoolId, agentOrId)).kb; }
+
+  // Prompt for a voice session: single prompt or compiled flow, office hours,
+  // and the strict knowledge rule when it is on.
+  async function promptFor(agent, school, { agentNames } = {}) {
+    const s = await scoped(agent.school_id, agent);
+    return { instructions: agentPrompt(agent, { titles: s.titles, agentNames }) + hoursBlock(agent, school) + strictBlock(agent, s.titles), ...s };
   }
 
   async function forSession(identity, baseSettings) {
@@ -74,19 +89,21 @@ function createRuntime({ store }) {
       if (!agent) return null;
       if (agent.status !== "active") return { error: "agent_paused" };
     }
-    const kb = await kbFor(agent.school_id, agent.id);
+    const p = await promptFor(agent, school);
+    const kb = p.kb;
     const guides = kb.docs().length;
     log.info("agent_session", { agentType: agent.type, test: !!identity.test, guides });
     return {
       agent,
       settings: applyAgent(baseSettings, agent, school),
-      instructions: agent.instructions + hoursBlock(agent, school),
-      // No guides in the database yet (before the migration): keep Nicky's file guides.
-      kb: guides ? kb : null,
+      instructions: p.instructions,
+      // No guides in the database yet (before the migration): keep Nicky's file guides,
+      // unless this agent picked its guides itself (then it gets exactly those).
+      kb: guides || cleanKnowledge(agent.knowledge).mode === "selected" ? kb : null,
     };
   }
 
-  return { forSession, kbFor };
+  return { forSession, kbFor, promptFor, scoped };
 }
 
 module.exports = { createRuntime, applyAgent, hoursBlock };

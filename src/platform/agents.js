@@ -19,15 +19,20 @@ const DEFAULT_TOOLS = { lookup: true, book: false, update: false, transfer: fals
 // Fields that belong to a version (status is not versioned: pausing is not an edit).
 // Phase 3 phone fields: transfer_number, transfer_agent_ids, webhooks, voicemail_message.
 const VERSIONED = ["name", "type", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
-  "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message"];
-const JSON_COLS = new Set(["tools", "working_hours", "transfer_agent_ids", "webhooks"]);
-const PHONE_DEFAULTS = { transfer_number: "", transfer_agent_ids: [], webhooks: [], voicemail_message: "" };
-const AGENT_COLS = "id, school_id, name, type, status, provider, fallback_provider, voice, openai_voice, language, speed::float AS speed, max_minutes, greeting, instructions, working_hours, after_hours_message, tools, transfer_number, transfer_agent_ids, webhooks, voicemail_message, version, created_at, updated_at";
+  "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message",
+  // Conversational flow + knowledge scoping: mode, flow, knowledge.
+  "mode", "flow", "knowledge"];
+const JSON_COLS = new Set(["tools", "working_hours", "transfer_agent_ids", "webhooks", "flow", "knowledge"]);
+// Defaults for fields older versions don't have (a missing/null value means the default).
+const PHONE_DEFAULTS = { transfer_number: "", transfer_agent_ids: [], webhooks: [], voicemail_message: "", mode: "single_prompt", knowledge: { mode: "school", strict: false, ids: [] } };
+const AGENT_COLS = "id, school_id, name, type, status, provider, fallback_provider, voice, openai_voice, language, speed::float AS speed, max_minutes, greeting, instructions, working_hours, after_hours_message, tools, transfer_number, transfer_agent_ids, webhooks, voicemail_message, mode, flow, knowledge, version, created_at, updated_at";
 
 const tools = (t) => { const o = { ...DEFAULT_TOOLS }; if (t && typeof t === "object") for (const k of TOOLS) if (k in t) o[k] = !!t[k]; return o; };
 const row = (r) => r && { ...r, tools: tools(r.tools) };
 const snapshotOf = (a) => { const s = {}; for (const k of VERSIONED) s[k] = a[k] === undefined || (a[k] === null && k in PHONE_DEFAULTS) ? (k in PHONE_DEFAULTS ? PHONE_DEFAULTS[k] : null) : a[k]; s.tools = tools(s.tools); return s; };
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// jsonb columns come back with their keys re-ordered, so compare with sorted keys.
+const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" && !(v instanceof Date) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 const titleOf = (content, name) => { const h = /^#\s+(.+)$/m.exec(content || ""); return (h ? h[1] : String(name || "").replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")).trim().slice(0, 200); };
 
 function agentStore(q) {
@@ -102,6 +107,14 @@ function agentStore(q) {
   }
 
   // ---------------- knowledge ----------------
+  function scopeSql(schoolId, agentId, knowledge) {
+    const k = knowledge || {};
+    if (k.mode === "selected") {
+      const ids = (Array.isArray(k.ids) ? k.ids : []).filter(isUuid);
+      return { sql: "((school_id = $1 AND agent_id = $2) OR (id = ANY($3::uuid[]) AND ((school_id = $1 AND agent_id IS NULL) OR school_id IS NULL)))", vals: [mustSchool(schoolId), agentId, ids] };
+    }
+    return { sql: "((school_id = $1 AND (agent_id IS NULL OR agent_id = $2)) OR school_id IS NULL)", vals: [mustSchool(schoolId), agentId] };
+  }
   // scope: { agentId } = one agent's private guides; { agentId: null } = school-wide.
   const DOC_LIST = "id, school_id, agent_id, folder, name, format, title, length(content) AS size, updated_at";
   const kb = {
@@ -133,18 +146,37 @@ function agentStore(q) {
       const r = await q("DELETE FROM platform.kb_documents WHERE school_id = $1 AND id = $2", [mustSchool(schoolId), docId]);
       return r.rowCount;
     },
-    // Everything one agent may read: its own guides + school-wide + global.
-    async forAgent(schoolId, agentId) {
-      const r = await q(`SELECT id, school_id, agent_id, folder, name, format, title, content, updated_at FROM platform.kb_documents
-                         WHERE (school_id = $1 AND (agent_id IS NULL OR agent_id = $2)) OR school_id IS NULL
-                         ORDER BY lower(folder), lower(name)`, [mustSchool(schoolId), agentId]);
+    // Everything one agent may read. knowledge.mode "school" (default): its own
+    // guides + school-wide + global. "selected": its own guides + ONLY the ids
+    // given, and only if they are this school's shared guides or global ones
+    // (never another agent's private guides, never another school's).
+    async forAgent(schoolId, agentId, knowledge) {
+      const { sql, vals } = scopeSql(schoolId, agentId, knowledge);
+      const r = await q(`SELECT id, school_id, agent_id, scope, folder, name, format, title, content, updated_at FROM platform.kb_documents
+                         WHERE ${sql} ORDER BY lower(folder), lower(name)`, vals);
       return r.rows;
     },
     // Cheap change check for the runtime cache.
-    async stamp(schoolId, agentId) {
-      const r = await q(`SELECT count(*)::int AS n, coalesce(max(updated_at), 'epoch') AS t FROM platform.kb_documents
-                         WHERE (school_id = $1 AND (agent_id IS NULL OR agent_id = $2)) OR school_id IS NULL`, [mustSchool(schoolId), agentId]);
+    async stamp(schoolId, agentId, knowledge) {
+      const { sql, vals } = scopeSql(schoolId, agentId, knowledge);
+      const r = await q(`SELECT count(*)::int AS n, coalesce(max(updated_at), 'epoch') AS t FROM platform.kb_documents WHERE ${sql}`, vals);
       return r.rows[0].n + ":" + new Date(r.rows[0].t).getTime();
+    },
+    // What the Agent Editor can attach: this agent's own, school-wide and global guides.
+    async attachable(schoolId, agentId) {
+      const r = await q(`SELECT ${DOC_LIST}, scope FROM platform.kb_documents
+                         WHERE (school_id = $1 AND (agent_id IS NULL OR agent_id = $2)) OR school_id IS NULL
+                         ORDER BY (agent_id IS NULL), (school_id IS NULL), lower(folder), lower(title)`, [mustSchool(schoolId), agentId]);
+      return r.rows;
+    },
+    // Keeps only ids this agent may attach (same rule as forAgent "selected").
+    async allowedIds(schoolId, agentId, ids) {
+      const list = (ids || []).filter(isUuid);
+      if (!list.length) return [];
+      const r = await q(`SELECT id FROM platform.kb_documents WHERE id = ANY($3::uuid[])
+                         AND ((school_id = $1 AND agent_id IS NULL) OR school_id IS NULL OR (school_id = $1 AND agent_id = $2))`, [mustSchool(schoolId), agentId, list]);
+      const ok = new Set(r.rows.map((x) => x.id));
+      return list.filter((x) => ok.has(x));
     },
     // ---- global (platform admins only) ----
     async listGlobal() {

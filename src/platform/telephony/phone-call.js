@@ -78,8 +78,11 @@ class PhoneCall {
   async start(handoff) {
     const base = this.d.config.globalSettings ? this.d.config.globalSettings() : {};
     this.settings = applyAgent(base, this.agent, this.school);
-    const kb = await this.d.runtime.kbFor(this.agent.school_id, this.agent.id).catch(() => null);
-    this.kb = kb && kb.docs().length ? kb : this.d.kbFallback || kb;
+    // The agent's prompt (single prompt or compiled flow) and its scoped knowledge.
+    const pr = this.d.runtime.promptFor ? await this.d.runtime.promptFor(this.agent, this.school).catch(() => null) : null;
+    const kb = pr ? pr.kb : await this.d.runtime.kbFor(this.agent.school_id, this.agent.id).catch(() => null);
+    const picked = this.agent.knowledge && this.agent.knowledge.mode === "selected";
+    this.kb = kb && (kb.docs().length || picked) ? kb : this.d.kbFallback || kb;
     this.transfers = await this.transferTargets();
     // CRM (Phase 4): only with the school's CRM actions feature, a saved CRM
     // connection, and at least one CRM permission on the agent.
@@ -92,7 +95,7 @@ class PhoneCall {
     const vars = { school_name: this.school.name, name: this.contact ? this.contact.name : "", ...(this.contact ? this.contact.variables : {}) };
     this.vars = vars;
     const transcript = handoff ? await this.transcriptText() : "";
-    this.instructions = fill(fillSchool(this.agent.instructions, this.school), vars) + hoursBlock(this.agent, this.school) +
+    this.instructions = fill(fillSchool(pr ? pr.instructions : this.agent.instructions + hoursBlock(this.agent, this.school), this.school), vars) +
       phoneBlock({ mode: this.mode, call: this.call, transfers: this.transfers, agent: this.agent, contact: this.contact, handoff, transcript }) + this.crmBlock();
     this.handoff = handoff || null;
     if (this.o.transport === "sip") return this.startSip();

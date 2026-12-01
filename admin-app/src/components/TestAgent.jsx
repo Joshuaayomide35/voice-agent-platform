@@ -1,14 +1,18 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { post, BACKEND_ORIGIN } from "@/lib/api";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import WebCall from "@/components/WebCall";
 
 // The Nicky chat window (/widget/) in a slide-over, running this agent's saved
 // settings through Nicky's normal relay. We play the "CRM page" side: hand it a
 // short-lived test token, and answer screen questions with "no screen here".
 const NO_SCREEN = { error: "This is a test chat outside the CRM, so there is no screen to read or change." };
 
+// Two ways to test: a live OpenAI web call (voice), or the Nicky chat window.
 export default function TestAgent({ open, onClose, schoolId, agent, dirty }) {
   const frame = useRef(null);
+  const [mode, setMode] = useState("call");
 
   useEffect(() => {
     if (!open) return;
@@ -34,19 +38,21 @@ export default function TestAgent({ open, onClose, schoolId, agent, dirty }) {
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [open, schoolId, agent && agent.id]);
+  }, [open, schoolId, agent && agent.id, mode]);
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="sm:max-w-[440px]">
+      <SheetContent className="sm:max-w-[520px]">
         <SheetHeader>
           <SheetTitle>Test {agent && agent.name}</SheetTitle>
           <SheetDescription>
-            Talks with the saved version <span className="num">v{agent && agent.version}</span>, its voice and its knowledge. Test chats aren't saved.
+            Uses the saved version <span className="num">v{agent && agent.version}</span>: its {agent && agent.mode === "flow" ? "flow" : "prompt"}, voice and attached knowledge. Web calls are kept in Calls as tests.
           </SheetDescription>
-          {dirty && <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">You have unsaved changes. Save first to test them.</p>}
+          <Tabs value={mode} onValueChange={setMode} className="mt-3"><TabsList><TabsTrigger value="call">Web call</TabsTrigger><TabsTrigger value="chat">Chat</TabsTrigger></TabsList></Tabs>
         </SheetHeader>
-        {open && agent && (
+        {open && agent && mode === "call" && <WebCall key={agent.id + ":" + agent.version} schoolId={schoolId} agent={agent} dirty={dirty} />}
+        {open && agent && mode === "chat" && <>
+          {dirty && <p className="mx-5 mt-3 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">You have unsaved changes. Save first to test them.</p>}
           <iframe
             ref={frame}
             key={agent.id + ":" + agent.version}
@@ -55,7 +61,7 @@ export default function TestAgent({ open, onClose, schoolId, agent, dirty }) {
             allow="microphone; autoplay"
             className="min-h-0 w-full flex-1 border-0"
           />
-        )}
+        </>}
       </SheetContent>
     </Sheet>
   );

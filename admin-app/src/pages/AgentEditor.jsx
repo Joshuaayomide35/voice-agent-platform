@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, History, Play, Square, Cpu, AudioLines, Languages, Gauge, Clock, Wrench, Copy, Check, PhoneForwarded, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, History, Play, Square, Cpu, AudioLines, Languages, Gauge, Clock, Wrench, Copy, Check, PhoneForwarded, Plus, Trash2, BookOpen, FileText, Workflow } from "lucide-react";
 import { get, patch, post, formatTime, fetchApi } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { TYPE_LABEL, LANGUAGES, TOOL_INFO, cap } from "@/lib/agents";
@@ -18,8 +18,10 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import { Status, Tag } from "@/components/ui/status";
 import TestAgent from "@/components/TestAgent";
 import AgentControlBar from "@/components/AgentControlBar";
+import FlowEditor, { starterFlow } from "@/components/FlowEditor";
+import { AgentKnowledge } from "@/components/KnowledgePicker";
 
-const FIELDS = ["name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
+const FIELDS = ["mode", "flow", "knowledge", "name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
   "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message"];
 const pick = (a) => Object.fromEntries(FIELDS.map((k) => [k, a[k]]));
 
@@ -38,6 +40,8 @@ export default function AgentEditor() {
   const [testing, setTesting] = useState(false);
   const [flash, setFlash] = useState("");
   const [peers, setPeers] = useState([]);
+  const [kbDocs, setKbDocs] = useState(null);   // guides this agent can attach
+  useEffect(() => { get(`${P}/knowledge`).then((r) => setKbDocs(r.docs)).catch(() => setKbDocs([])); }, [P]);
   useEffect(() => { get(`/schools/${me.schoolId}/agents`).then((r) => setPeers(r.agents.filter((a) => a.id !== id && a.type !== "in_app_assistant"))).catch(() => {}); }, [id]); // eslint-disable-line
 
   useEffect(() => {
@@ -71,6 +75,90 @@ export default function AgentEditor() {
 
   if (!saved || !draft) return <div className="p-6 text-sm text-zinc-500">{error ? <Problems error={error} /> : "Loading…"}</div>;
   const ro = !editable;
+  // Working hours, tools and phone: shown in the side panel (single prompt) and
+  // under Global settings (conversational flow).
+  const renderMore = () => (
+    <>
+            <AccordionItem value="hours">
+              <AccordionTrigger icon={Clock}>Working hours</AccordionTrigger>
+              <AccordionContent className="space-y-3">
+                <label className="flex items-center justify-between gap-3">
+                  <span><span className="block text-sm">Use the school's hours</span><span className="block text-xs text-zinc-500">Set in Settings, Working hours</span></span>
+                  <Switch checked={draft.working_hours == null} disabled={ro} onCheckedChange={(v) => set("working_hours", v ? null : Object.fromEntries(DAYS.map(([d]) => [d, ["sat", "sun"].includes(d) ? null : { open: "09:00", close: "17:00" }])))} aria-label="Use the school's hours" />
+                </label>
+                {draft.working_hours != null && (
+                  <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
+                    {DAYS.map(([d, l]) => {
+                      const v = draft.working_hours[d];
+                      const setDay = (nv) => set("working_hours", { ...draft.working_hours, [d]: nv });
+                      return (
+                        <div key={d} className="flex items-center gap-2 px-2.5 py-1.5">
+                          <Switch checked={!!v} disabled={ro} onCheckedChange={(on) => setDay(on ? { open: "09:00", close: "17:00" } : null)} aria-label={`Open on ${l}`} />
+                          <span className="w-10 text-sm">{l.slice(0, 3)}</span>
+                          {v ? <>
+                            <Input type="time" className="num h-7 w-[6.5rem] px-2" disabled={ro} value={v.open} onChange={(e) => setDay({ ...v, open: e.target.value })} aria-label={`${l} opens`} />
+                            <span className="text-zinc-400">to</span>
+                            <Input type="time" className="num h-7 w-[6.5rem] px-2" disabled={ro} value={v.close} onChange={(e) => setDay({ ...v, close: e.target.value })} aria-label={`${l} closes`} />
+                          </> : <span className="text-sm text-zinc-500">Closed</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <Field label="After-hours message" id="ahm">
+                  <Textarea id="ahm" rows={2} maxLength={400} disabled={ro} value={draft.after_hours_message} onChange={(e) => set("after_hours_message", e.target.value)} placeholder="Our office is closed right now. I can take a message and someone will call you back tomorrow." />
+                </Field>
+              </AccordionContent>
+            </AccordionItem>
+
+            <AccordionItem value="tools" className="border-b-0">
+              <AccordionTrigger icon={Wrench}>Tool permissions</AccordionTrigger>
+              <AccordionContent>
+                <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
+                  {TOOL_INFO.map((t) => (
+                    <label key={t.key} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2">
+                      <span><span className="block text-sm">{t.label}</span><span className="block text-xs text-zinc-500">{t.help}</span></span>
+                      <Switch checked={!!draft.tools[t.key]} disabled={ro} onCheckedChange={(v) => set("tools", { ...draft.tools, [t.key]: v })} aria-label={t.label} />
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-zinc-500">The agent asks for a clear yes before booking or changing anything.</p>
+              </AccordionContent>
+            </AccordionItem>
+
+            {saved.type !== "in_app_assistant" && (
+              <AccordionItem value="phone" className="border-b-0 border-t">
+                <AccordionTrigger icon={PhoneForwarded}>Phone & transfers</AccordionTrigger>
+                <AccordionContent className="space-y-4">
+                  <Field label="Transfer to a person" id="tn">
+                    <Input id="tn" className="num" disabled={ro} placeholder="+15551234567" value={draft.transfer_number || ""} onChange={(e) => set("transfer_number", e.target.value)} />
+                    <p className="mt-1 text-xs text-zinc-500">Rings this number when the caller asks for a person. If nobody answers, the agent takes a message and the call is flagged for a callback. Needs the Transfer permission.</p>
+                  </Field>
+                  <div>
+                    <Label>Hand calls to other agents</Label>
+                    <div className="mt-1.5 divide-y divide-zinc-200 rounded-md border border-zinc-200">
+                      {peers.map((a) => (
+                        <label key={a.id} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
+                          <span>{a.name} <span className="text-xs text-zinc-500">{TYPE_LABEL[a.type]}</span></span>
+                          <Switch checked={(draft.transfer_agent_ids || []).includes(a.id)} disabled={ro} aria-label={`Hand calls to ${a.name}`}
+                            onCheckedChange={(v) => set("transfer_agent_ids", v ? [...(draft.transfer_agent_ids || []), a.id] : (draft.transfer_agent_ids || []).filter((x) => x !== a.id))} />
+                        </label>
+                      ))}
+                      {!peers.length && <p className="px-3 py-2 text-xs text-zinc-500">No other agents in this school yet.</p>}
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-500">The caller stays on the line; the other agent's instructions, voice and knowledge take over.</p>
+                  </div>
+                  <Field label="Voicemail message (campaigns)" id="vm">
+                    <Textarea id="vm" rows={2} maxLength={400} disabled={ro} value={draft.voicemail_message || ""} onChange={(e) => set("voicemail_message", e.target.value)} placeholder="Hi, this is {{school_name}} about your lesson. Please call us back." />
+                  </Field>
+                  <Webhooks list={draft.webhooks || []} ro={ro} onChange={(v) => set("webhooks", v)} />
+                </AccordionContent>
+              </AccordionItem>
+            )}
+    </>
+  );
+  const isFlow = draft.mode === "flow";
+  const voiceBar = <AgentControlBar draft={draft} set={set} voices={voices} ro={ro} />;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -107,9 +195,16 @@ export default function AgentEditor() {
         {editable && <Button variant="outline" size="sm" onClick={() => setTesting(true)}><Play />Test agent</Button>}
         {editable && <Button size="sm" onClick={save} disabled={!dirty || busy}>{busy ? "Saving…" : "Save"}</Button>}
       </div>
-      <MetaRow agent={saved}><AgentControlBar draft={draft} set={set} voices={voices} ro={ro} /></MetaRow>
+      <MetaRow agent={saved}>
+        <ModeSwitch value={draft.mode || "single_prompt"} ro={ro} onChange={(v) => { set("mode", v); if (v === "flow" && !draft.flow) set("flow", starterFlow(draft.instructions)); }} />
+        {voiceBar}
+      </MetaRow>
       {error && <div className="border-b border-zinc-200 px-4 py-2"><Problems error={error} /></div>}
 
+      {isFlow ? (
+        <FlowEditor draft={draft} set={set} ro={ro} docs={kbDocs} agents={peers} voiceBar={voiceBar}
+          more={<Accordion type="multiple">{renderMore()}</Accordion>} />
+      ) : (<>
       {/* split panes */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <section className="flex min-h-[480px] flex-col gap-4 border-zinc-200 p-4 lg:w-[60%] lg:border-r">
@@ -190,85 +285,15 @@ export default function AgentEditor() {
               </AccordionContent>
             </AccordionItem>
 
-            <AccordionItem value="hours">
-              <AccordionTrigger icon={Clock}>Working hours</AccordionTrigger>
-              <AccordionContent className="space-y-3">
-                <label className="flex items-center justify-between gap-3">
-                  <span><span className="block text-sm">Use the school's hours</span><span className="block text-xs text-zinc-500">Set in Settings, Working hours</span></span>
-                  <Switch checked={draft.working_hours == null} disabled={ro} onCheckedChange={(v) => set("working_hours", v ? null : Object.fromEntries(DAYS.map(([d]) => [d, ["sat", "sun"].includes(d) ? null : { open: "09:00", close: "17:00" }])))} aria-label="Use the school's hours" />
-                </label>
-                {draft.working_hours != null && (
-                  <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
-                    {DAYS.map(([d, l]) => {
-                      const v = draft.working_hours[d];
-                      const setDay = (nv) => set("working_hours", { ...draft.working_hours, [d]: nv });
-                      return (
-                        <div key={d} className="flex items-center gap-2 px-2.5 py-1.5">
-                          <Switch checked={!!v} disabled={ro} onCheckedChange={(on) => setDay(on ? { open: "09:00", close: "17:00" } : null)} aria-label={`Open on ${l}`} />
-                          <span className="w-10 text-sm">{l.slice(0, 3)}</span>
-                          {v ? <>
-                            <Input type="time" className="num h-7 w-[6.5rem] px-2" disabled={ro} value={v.open} onChange={(e) => setDay({ ...v, open: e.target.value })} aria-label={`${l} opens`} />
-                            <span className="text-zinc-400">to</span>
-                            <Input type="time" className="num h-7 w-[6.5rem] px-2" disabled={ro} value={v.close} onChange={(e) => setDay({ ...v, close: e.target.value })} aria-label={`${l} closes`} />
-                          </> : <span className="text-sm text-zinc-500">Closed</span>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                <Field label="After-hours message" id="ahm">
-                  <Textarea id="ahm" rows={2} maxLength={400} disabled={ro} value={draft.after_hours_message} onChange={(e) => set("after_hours_message", e.target.value)} placeholder="Our office is closed right now. I can take a message and someone will call you back tomorrow." />
-                </Field>
-              </AccordionContent>
+            <AccordionItem value="knowledge">
+              <AccordionTrigger icon={BookOpen}>Knowledge base</AccordionTrigger>
+              <AccordionContent><AgentKnowledge docs={kbDocs} value={draft.knowledge} onChange={(v) => set("knowledge", v)} ro={ro} /></AccordionContent>
             </AccordionItem>
-
-            <AccordionItem value="tools" className="border-b-0">
-              <AccordionTrigger icon={Wrench}>Tool permissions</AccordionTrigger>
-              <AccordionContent>
-                <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
-                  {TOOL_INFO.map((t) => (
-                    <label key={t.key} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2">
-                      <span><span className="block text-sm">{t.label}</span><span className="block text-xs text-zinc-500">{t.help}</span></span>
-                      <Switch checked={!!draft.tools[t.key]} disabled={ro} onCheckedChange={(v) => set("tools", { ...draft.tools, [t.key]: v })} aria-label={t.label} />
-                    </label>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-xs text-zinc-500">The agent asks for a clear yes before booking or changing anything.</p>
-              </AccordionContent>
-            </AccordionItem>
-
-            {saved.type !== "in_app_assistant" && (
-              <AccordionItem value="phone" className="border-b-0 border-t">
-                <AccordionTrigger icon={PhoneForwarded}>Phone & transfers</AccordionTrigger>
-                <AccordionContent className="space-y-4">
-                  <Field label="Transfer to a person" id="tn">
-                    <Input id="tn" className="num" disabled={ro} placeholder="+15551234567" value={draft.transfer_number || ""} onChange={(e) => set("transfer_number", e.target.value)} />
-                    <p className="mt-1 text-xs text-zinc-500">Rings this number when the caller asks for a person. If nobody answers, the agent takes a message and the call is flagged for a callback. Needs the Transfer permission.</p>
-                  </Field>
-                  <div>
-                    <Label>Hand calls to other agents</Label>
-                    <div className="mt-1.5 divide-y divide-zinc-200 rounded-md border border-zinc-200">
-                      {peers.map((a) => (
-                        <label key={a.id} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
-                          <span>{a.name} <span className="text-xs text-zinc-500">{TYPE_LABEL[a.type]}</span></span>
-                          <Switch checked={(draft.transfer_agent_ids || []).includes(a.id)} disabled={ro} aria-label={`Hand calls to ${a.name}`}
-                            onCheckedChange={(v) => set("transfer_agent_ids", v ? [...(draft.transfer_agent_ids || []), a.id] : (draft.transfer_agent_ids || []).filter((x) => x !== a.id))} />
-                        </label>
-                      ))}
-                      {!peers.length && <p className="px-3 py-2 text-xs text-zinc-500">No other agents in this school yet.</p>}
-                    </div>
-                    <p className="mt-1 text-xs text-zinc-500">The caller stays on the line; the other agent's instructions, voice and knowledge take over.</p>
-                  </div>
-                  <Field label="Voicemail message (campaigns)" id="vm">
-                    <Textarea id="vm" rows={2} maxLength={400} disabled={ro} value={draft.voicemail_message || ""} onChange={(e) => set("voicemail_message", e.target.value)} placeholder="Hi, this is {{school_name}} about your lesson. Please call us back." />
-                  </Field>
-                  <Webhooks list={draft.webhooks || []} ro={ro} onChange={(v) => set("webhooks", v)} />
-                </AccordionContent>
-              </AccordionItem>
-            )}
+            {renderMore()}
           </Accordion>
         </aside>
       </div>
+      </>)}
 
       <AlertDialog open={!!rollback} onOpenChange={(o) => !o && setRollback(null)}>
         {rollback && (
@@ -286,6 +311,20 @@ export default function AgentEditor() {
         )}
       </AlertDialog>
       <TestAgent open={testing} onClose={() => setTesting(false)} schoolId={me.schoolId} agent={saved} dirty={dirty} />
+    </div>
+  );
+}
+
+// Single prompt or conversational flow. Switching keeps both; only the active one is used.
+function ModeSwitch({ value, onChange, ro }) {
+  return (
+    <div role="radiogroup" aria-label="How the agent is built" className="inline-flex h-8 items-stretch overflow-hidden rounded-md border border-zinc-200 bg-white text-sm">
+      {[["single_prompt", "Single prompt", FileText], ["flow", "Flow", Workflow]].map(([k, l, Icon], i) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} disabled={ro && value !== k} onClick={() => !ro && onChange(k)}
+          className={"inline-flex items-center gap-1.5 px-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-900 " + (i ? "border-l border-zinc-200 " : "") + (value === k ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-50")}>
+          <Icon className="h-3.5 w-3.5" />{l}
+        </button>
+      ))}
     </div>
   );
 }

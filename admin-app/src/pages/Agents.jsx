@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, MoreHorizontal, Plus, Bot } from "lucide-react";
+import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow } from "lucide-react";
 import { get, post, del, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { TYPE_LABEL, PROVIDER_LABEL, voiceOf, cap } from "@/lib/agents";
@@ -37,7 +37,7 @@ export default function Agents() {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />
           <Input className="pl-8" placeholder="Search agents" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        {editable && <Button onClick={() => setCreating(true)}><Plus />Create from template</Button>}
+        {editable && <Button onClick={() => setCreating(true)}><Plus />Create agent</Button>}
       </PageHeader>
       <div className="mb-3"><Problems error={error} /></div>
       <Table>
@@ -56,7 +56,7 @@ export default function Agents() {
                   <span className="font-medium">{a.name}</span>
                 </span>
               </TableCell>
-              <TableCell><Tag>{TYPE_LABEL[a.type]}</Tag></TableCell>
+              <TableCell className="whitespace-nowrap"><Tag>{TYPE_LABEL[a.type]}</Tag>{a.mode === "flow" && <Tag className="ml-1.5">Flow</Tag>}</TableCell>
               <TableCell className="text-zinc-700">{PROVIDER_LABEL[a.provider]}{a.fallback_provider !== "none" && <span className="text-zinc-400"> · {PROVIDER_LABEL[a.fallback_provider]} backup</span>}</TableCell>
               <TableCell className="text-zinc-700">{cap(voiceOf(a))}</TableCell>
               <TableCell>{a.status === "active" ? <Status tone="green">Active</Status> : <Status tone="amber">Paused</Status>}</TableCell>
@@ -102,22 +102,33 @@ export default function Agents() {
 function TemplateDialog({ open, onClose, onCreated, P }) {
   const [templates, setTemplates] = useState([]);
   const [pick, setPick] = useState("sales");
+  const [mode, setMode] = useState("single_prompt");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  useEffect(() => { if (open) { setError(null); setName(""); get("/agent-templates").then((r) => setTemplates(r.templates)).catch(setError); } }, [open]);
+  useEffect(() => { if (open) { setError(null); setName(""); setMode("single_prompt"); get("/agent-templates").then((r) => setTemplates(r.templates)).catch(setError); } }, [open]);
   const chosen = templates.find((t) => t.key === pick);
   async function create(e) {
     e.preventDefault();
     setBusy(true); setError(null);
-    try { const r = await post(`${P}/agents`, { template: pick, name: name.trim() || undefined }); onCreated(r.agent); } catch (err) { setError(err); } finally { setBusy(false); }
+    try { const r = await post(`${P}/agents`, { template: pick, mode, name: name.trim() || undefined }); onCreated(r.agent); } catch (err) { setError(err); } finally { setBusy(false); }
   }
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
-        <DialogTitle>Create from template</DialogTitle>
-        <DialogDescription>Pick a starting point. You can change everything after.</DialogDescription>
+        <DialogTitle>Create agent</DialogTitle>
+        <DialogDescription>Pick how the agent is built and a starting point. You can change everything after.</DialogDescription>
         <form onSubmit={create} className="space-y-4">
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Agent type">
+            {[["single_prompt", "Single prompt", "One prompt for the whole call. Best for short, simple calls.", FileText],
+              ["flow", "Conversational flow", "Steps and transitions on a canvas. Best for structured calls.", Workflow]].map(([k, title, text, Icon]) => (
+              <label key={k} className="flex cursor-pointer flex-col gap-1.5 rounded-md border border-zinc-200 p-3 hover:bg-zinc-50 has-[:checked]:border-zinc-900">
+                <span className="flex items-center justify-between"><Icon className="h-4 w-4 text-zinc-700" /><input type="radio" name="mode" value={k} checked={mode === k} onChange={() => setMode(k)} className="accent-zinc-900" /></span>
+                <span className="text-sm font-medium">{title}</span>
+                <span className="text-xs text-zinc-500">{text}</span>
+              </label>
+            ))}
+          </div>
           <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200" role="radiogroup" aria-label="Template">
             {templates.map((t) => (
               <label key={t.key} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-zinc-50 has-[:checked]:bg-zinc-50">

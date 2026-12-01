@@ -12,6 +12,7 @@ const { templates, PICKER } = require("./templates");
 const { OPENAI_VOICES } = require("../providers");
 const { toGuide } = require("../kb-docs");
 const { cleanName, kindOf } = require("../kb-media");
+const { cleanFlow, cleanKnowledge, starterFlow } = require("./flow");
 
 const MEDIA_MAX = 50 * 1024 * 1024, DOC_MAX = 20 * 1024 * 1024;
 const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf" };
@@ -89,10 +90,23 @@ function agentInput(b, { partial }) {
   }
   if (has("webhooks")) o.webhooks = cleanWebhooks(b.webhooks);
   if (has("voicemail_message")) o.voicemail_message = String(b.voicemail_message || "").slice(0, 400);
+  // Conversational flow + knowledge (ids are checked against the school in checkKnowledge)
+  if (has("mode")) { if (!["single_prompt", "flow"].includes(b.mode)) throw bad(400, "Pick Single prompt or Conversational flow."); o.mode = b.mode; }
+  if (has("flow")) o.flow = cleanFlow(b.flow);
+  if (has("knowledge")) o.knowledge = cleanKnowledge(b.knowledge);
+  if (o.mode === "flow" && has("flow") && (!o.flow || !o.flow.nodes.some((n) => n.type !== "note"))) throw bad(400, "A conversational flow needs at least one step.");
   return o;
 }
 
-function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env }) {
+function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env, webCalls }) {
+  // Attached guides must be this agent's own, the school's shared ones or global ones.
+  async function checkKnowledge(sid, agentId, input) {
+    const want = new Set(input.knowledge ? input.knowledge.ids : []);
+    if (input.flow) for (const n of input.flow.nodes) for (const id of n.kb_ids) want.add(id);
+    if (!want.size) return;
+    const ok = new Set(await store.kb.allowedIds(sid, agentId, [...want]));
+    if ([...want].some((x) => !ok.has(x))) throw bad(400, "One of the attached guides isn't available to this agent. Pick from this agent's guides, the school's shared guides or the platform library.");
+  }
   const tpl = () => templates({ currentPrompt: safe(() => config.prompt()), currentSettings: safe(() => config.globalSettings()) });
   function safe(f) { try { return f(); } catch (_) { return undefined; } }
 
@@ -178,6 +192,9 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         const key = PICKER.includes(b.template) ? b.template : "custom";
         const base = key === "custom" ? { name: "New agent", greeting: "", instructions: "# Role\nYou are the assistant for {{school_name}}." } : stripMeta(all[key]);
         const input = { ...base, ...agentInput({ ...b, name: b.name || base.name }, { partial: true }), type: key === "custom" ? "custom" : key };
+        // "Conversational flow": start from a small flow; the template's prompt becomes the global prompt.
+        if (input.mode === "flow" && !input.flow) input.flow = starterFlow(key === "custom" ? "" : base.instructions);
+        await checkKnowledge(sid, null, input);
         const a = await store.agents.create(sid, { ...input, note: key === "custom" ? "Created" : `Created from the ${all[key].name} template` }, actor);
         await audit("agent.created", "agent", a.id, null, { name: a.name, type: a.type });
         return send(res, 201, { agent: a });
@@ -189,6 +206,8 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         const b = await readBody(req);
         const input = agentInput(b, { partial: true });
         if (agent.type === "in_app_assistant") delete input.type;
+        if (input.mode === "flow" && input.flow === undefined && !agent.flow) input.flow = starterFlow(agent.instructions);
+        await checkKnowledge(sid, id, input);
         const r = await store.agents.update(sid, id, input, actor, str(b.note, 200));
         if (r.changed) await audit("agent.updated", "agent", id, { version: agent.version }, { version: r.agent.version, fields: Object.keys(input).filter((k) => JSON.stringify(input[k]) !== JSON.stringify(agent[k])) });
         return send(res, 200, { agent: r.agent, changed: r.changed, versions: await store.agents.versions(sid, id) });
@@ -223,6 +242,18 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
           await audit("agent.rolled_back", "agent", id, { version: agent.version }, { version: r.agent.version, restored: Number(id2) });
           return send(res, 200, { agent: r.agent, changed: r.changed, versions: await store.agents.versions(sid, id) });
         }
+      }
+      // Guides this agent can attach, and which are attached now.
+      if (sub2 === "knowledge" && m === "GET") {
+        const docs = await store.kb.attachable(sid, id);
+        return send(res, 200, { docs: docs.map((d) => ({ ...d, own: d.agent_id === id })), knowledge: agent.knowledge });
+      }
+      // Live OpenAI web call (WebRTC in the browser, key stays on the server).
+      if (sub2 === "web-call" && webCalls) {
+        if (!id2 && m === "POST") return send(res, 201, await webCalls.start(sid, agent, actor));
+        if (id2 && sub3 === "tool" && m === "POST") return send(res, 200, await webCalls.tool(sid, id, id2, await readBody(req)));
+        if (id2 && sub3 === "end" && m === "POST") return send(res, 200, await webCalls.end(sid, id, id2, await readBody(req)));
+        if (id2 && !sub3 && m === "GET") return send(res, 200, webCalls.info(sid, id, id2));
       }
       // A short-lived token for the Test agent panel: the chat runs this agent's saved settings.
       if (sub2 === "test-token" && m === "POST") {

@@ -18,6 +18,7 @@ const { createNotifier } = require("./notify");
 const { createReports } = require("./reports");
 const { openapi, postman } = require("./openapi");
 const { createRuntime } = require("./runtime");
+const { createWebCalls } = require("./webcall");
 
 const SESSION_HOURS = 12;
 const INVITE_HOURS = 72, RESET_HOURS = 2;
@@ -254,8 +255,10 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   }
   const dupEmail = (e) => e && e.code === "23505" && bad(409, "Someone with this email already has an account.");
 
-  const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env }) : null;
   const runtime = store ? createRuntime({ store }) : null;
+  // Live OpenAI web calls (Agent Editor > Test). getTel: test calls are kept in Calls.
+  const webCalls = store ? createWebCalls({ store, runtime, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch, config, getTel: () => (telephony ? telephony.tel : null), now: telephonyDeps.now || (() => new Date()) }) : null;
+  const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env, webCalls }) : null;
   // Phase 3: phone numbers, calls, transfers and campaigns.
   // Phase 4: secrets by reference, CRM connector, signed webhooks.
   const secrets = store ? createSecrets({ pool: store.pool, fetchImpl: telephonyDeps.fetchImpl }) : null;
@@ -495,7 +498,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://api.openai.com; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
     res.end(body);
   }
@@ -549,7 +552,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     }
     return handle(req, res);
   }
-  return { handle: handleAll, enabled, store, runtime, agentsApi, telephony, webhooks, crm, secrets, integrations, usage, notifier, reports,
+  return { handle: handleAll, enabled, store, runtime, webCalls, agentsApi, telephony, webhooks, crm, secrets, integrations, usage, notifier, reports,
     // The Nicky web chats (Live Now) and their end (kept as "web" calls).
     attachWebSessions: (fn) => { webSessions = fn; },
     webChatEnded: (sess, reason) => (reports && sess && sess.platformSchoolId ? reports.recordWebChat(sess, reason) : Promise.resolve(null)),

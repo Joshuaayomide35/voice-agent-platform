@@ -473,3 +473,22 @@ CREATE TABLE IF NOT EXISTS platform.notification_log (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS notification_log_school_idx ON platform.notification_log (school_id, created_at DESC);
+
+-- ============================================================
+-- Conversational flow agents + strict per-agent knowledge.
+-- mode: single_prompt (instructions) or flow (nodes in "flow", compiled
+-- to the session prompt). knowledge: { mode: school|selected, strict, ids }
+--   school   = this agent's own guides + every school-wide and global guide
+--   selected = this agent's own guides + only the guides listed in ids
+-- Both are versioned with the rest of the agent.
+-- ============================================================
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'single_prompt';
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS flow jsonb;
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS knowledge jsonb NOT NULL DEFAULT '{"mode": "school", "strict": false, "ids": []}'::jsonb;
+DO $$ BEGIN
+  ALTER TABLE platform.agents ADD CONSTRAINT agents_mode_check CHECK (mode IN ('single_prompt', 'flow'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Explicit scope of every guide (always in step with school_id / agent_id).
+ALTER TABLE platform.kb_documents ADD COLUMN IF NOT EXISTS scope text GENERATED ALWAYS AS (
+  CASE WHEN school_id IS NULL THEN 'global' WHEN agent_id IS NULL THEN 'school_shared' ELSE 'agent_only' END) STORED;
