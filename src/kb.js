@@ -26,7 +26,10 @@ function terms(q) {
 const baseId = (id) => { const s = String(id || ""); return s.startsWith("/") ? s : s.split("/")[0]; };
 
 // ---------- media safety ----------
-const KB_MEDIA = require("./kb-media").URL_RE;
+const KB_MEDIA_FILES = require("./kb-media").URL_RE;
+// Platform media (database knowledge): /kb-files/<uuid>/<name>.<ext>
+const KB_MEDIA_DB = /^\/kb-files\/([0-9a-f-]{36})\/([A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(png|jpe?g|webp|gif|mp4|webm|pdf))$/i;
+const KB_MEDIA = { exec: (u) => KB_MEDIA_FILES.exec(u) || KB_MEDIA_DB.exec(u) };
 function videoEmbed(url) {
   let m = /^https:\/\/(?:www\.|player\.)?vimeo\.com\/(?:video\/)?(\d{5,12})(?:[/?#]|$)/i.exec(url);
   if (m) return "https://player.vimeo.com/video/" + m[1];
@@ -76,7 +79,7 @@ function fromText(txt, file) {
   const id = path.basename(file).replace(/\.[^.]+$/, "");
   const media = [];
   // Markdown links/images to Vimeo, YouTube or images become cards.
-  for (const m of txt.matchAll(/(!?)\[([^\]]*)\]\((https:\/\/[^)\s]+|\/kb-media\/[^)\s]+)\)/g)) {
+  for (const m of txt.matchAll(/(!?)\[([^\]]*)\]\((https:\/\/[^)\s]+|\/kb-media\/[^)\s]+|\/kb-files\/[^)\s]+)\)/g)) {
     const type = m[1] ? "image" : videoEmbed(m[3]) ? "video" : "article";
     const c = card({ type, title: m[2], url: m[3] });
     if (c) media.push(c);
@@ -111,7 +114,9 @@ function pickCards(candidates, answer) {
   return m.filter((x) => x.type !== "article").concat(m.filter((x) => x.type === "article").slice(0, 1)).slice(0, MAX_CARDS);
 }
 
-function createKB({ dir }) {
+// dir: guides as files (Nicky). source: guides from the platform database,
+// a function returning { stamp, items: [{ file, raw }] } (already loaded).
+function createKB({ dir, source }) {
   let cache = { stamp: "", docs: [] };
 
   function stampOf(files) {
@@ -119,6 +124,7 @@ function createKB({ dir }) {
   }
 
   function docs() {
+    if (source) return build(source());
     let files = [];
     try {
       // Guides can be sorted into folders (e.g. Students/, Scheduling/, Training/).
@@ -133,12 +139,18 @@ function createKB({ dir }) {
     } catch (_) { return []; }
     const stamp = stampOf(files);
     if (stamp === cache.stamp) return cache.docs;
+    return build({ stamp, items: files.map((f) => ({ file: path.relative(dir, f).split(path.sep).join("/"), path: f })) });
+  }
+
+  function build({ stamp, items }) {
+    if (stamp === cache.stamp) return cache.docs;
     const out = [];
-    for (const f of files) {
+    for (const it of items) {
+      const f = it.file;
       try {
-        const raw = fs.readFileSync(f, "utf8");
+        const raw = it.raw !== undefined ? it.raw : fs.readFileSync(it.path, "utf8");
         const d = /\.json$/i.test(f) ? fromJson(JSON.parse(raw), f) : fromText(raw, f);
-        d.file = path.relative(dir, f).split(path.sep).join("/");
+        d.file = f;
         d.name = path.basename(f);
         d.terms = terms([d.title, d.content, d.faqs.map((x) => x.q + " " + x.a).join(" ")].join(" "));
         d.titleTerms = terms(d.title);

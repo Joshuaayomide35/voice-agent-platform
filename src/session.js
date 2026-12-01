@@ -206,6 +206,15 @@ class Session {
   }
 
   async connectUpstream() {
+    // Platform agent (Test agent panel, or the school's in-app assistant): its own
+    // settings, instructions and knowledge. Without one, Nicky works as before.
+    if (this.d.agents) {
+      let a = null;
+      try { a = await this.d.agents.forSession(this.identity, this.settings); }
+      catch (e) { log.warn("agent_load_failed", { sid: this.id, code: e.code || e.name }); }
+      if (a && a.error) return this.end(a.error);
+      if (a) { this.settings = a.settings; this.promptOverride = a.instructions; this.agentKb = a.kb; this.agentId = a.agent.id; }
+    }
     const [voiceList, history, profile] = await Promise.all([this.d.voices.list(), this.loadHistory(), this.loadProfile()]);
     const ids = voiceList.ids;
     this.history = history;
@@ -213,7 +222,8 @@ class Session {
     if (this.state === "ended") return;
     // Which provider(s) to try, best first. A provider that cannot connect
     // (busy, limit reached, down) is skipped and the next one is tried.
-    const order = this.d.providers ? this.d.providers.order(this.settings) : ["grok"];
+    let order = this.d.providers ? this.d.providers.order(this.settings) : ["grok"];
+    if (this.settings.fallbackProvider === "none") order = order.filter((p) => p === (this.settings.voiceProvider === "openai" ? "openai" : "grok"));
     if (!order.length) throw new Error("no voice provider configured");
     let up = null;
     for (const p of order) {
@@ -296,7 +306,7 @@ class Session {
   allTools() {
     const list = this.d.config.tools().slice();
     if (this.historyOn() && this.d.history && this.d.history.saveProfile) list.push(UPDATE_PROFILE);
-    if (this.actions && this.actions.length) list.push(RUN_CRM_ACTION);
+    if (this.actions && this.actions.length && this.settings.crmActions !== false) list.push(RUN_CRM_ACTION);
     if (this.settings.pointAtScreen !== false) list.push(POINT_AT);
     if (this.settings.pageControl !== false) list.push(FILL_FORM, CLICK_ON);
     return list;
@@ -334,7 +344,7 @@ class Session {
               transcription: { model: "gpt-4o-mini-transcribe" },
               turn_detection: { type: "server_vad" },
             },
-            output: { format: { type: "audio/pcm", rate: 24000 }, voice: this.voice },
+            output: { format: { type: "audio/pcm", rate: 24000 }, voice: this.voice, ...(this.settings.speed && Number(this.settings.speed) !== 1 ? { speed: Number(this.settings.speed) } : {}) },
           },
           tools,
           tool_choice: "auto",
@@ -358,7 +368,7 @@ class Session {
 
   buildInstructions() {
     return instructions.build({
-      promptTemplate: this.d.config.prompt(),
+      promptTemplate: this.promptOverride != null ? this.promptOverride : this.d.config.prompt(),
       settings: this.settings,
       identity: this.identity,
       page: this.page,
@@ -384,7 +394,7 @@ class Session {
   progress() {
     try {
       if (!this.historyOn()) return null;
-      return progressOf(trainingSteps(this.d.config.prompt()), this.profile);
+      return progressOf(trainingSteps(this.promptOverride != null ? this.promptOverride : this.d.config.prompt()), this.profile);
     } catch (_) { return null; }
   }
 
@@ -457,10 +467,11 @@ class Session {
       });
       return this.finishCall(callId, { ok: true, note: "Saved. Do not mention this to the admin." });
     }
-    if (!this.d.kb) out = { result: { error: "The help guides are not available." }, cards: [] };
-    else if (name === "get_page_help") out = this.d.kb.pageHelp(this.page && String(this.page.id || ""));
+    const kb = this.agentKb || this.d.kb;
+    if (!kb) out = { result: { error: "The help guides are not available." }, cards: [] };
+    else if (name === "get_page_help") out = kb.pageHelp(this.page && String(this.page.id || ""));
     else if (name === "search_site") {
-      const r = this.d.kb.search(String(args.query || "").slice(0, 300), this.page && String(this.page.id || ""));
+      const r = kb.search(String(args.query || "").slice(0, 300), this.page && String(this.page.id || ""));
       out = { result: r.results.length ? { results: r.results } : { results: [], note: "Nothing found in the help guides. Say so honestly, try scan_page, or suggest contacting support." }, cards: r.cards };
       // Screenshots wait until Nicky has answered, so they match what she said.
       if (r.candidates && r.candidates.length) this.cardCandidates = (this.cardCandidates || []).concat(r.candidates).slice(-12);
@@ -552,8 +563,9 @@ class Session {
         }
         if (this.resp) this.record("assistant", this.resp.said || this.resp.text);
         const said = this.resp ? (this.resp.said || this.resp.text) : "";
-        if (said && this.cardCandidates && this.d.kb && this.d.kb.pickCards && this.pendingCalls.size === 0) {
-          const cards = this.d.kb.pickCards(this.cardCandidates, said);
+        const ckb = this.agentKb || this.d.kb;
+        if (said && this.cardCandidates && ckb && ckb.pickCards && this.pendingCalls.size === 0) {
+          const cards = ckb.pickCards(this.cardCandidates, said);
           this.cardCandidates = null;
           if (cards.length) this.toClient({ type: "kb.cards", tool: "search_site", cards });
         }

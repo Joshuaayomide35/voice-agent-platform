@@ -92,12 +92,21 @@ function createTestTokens(audience) {
   const verifyTest = createVerifier({ publicKeyPem: pem, issuer: TEST_ISSUER, audience, maxLifetimeSec: 600 });
   const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   return {
-    issue(adminName, minutes = 5) {
+    // extra: { agentId, platformSchoolId } for the platform's "Test agent" panel.
+    issue(adminName, minutes = 5, extra = {}) {
       const now = Math.floor(Date.now() / 1000);
-      const head = enc({ alg: "RS256", typ: "JWT" }) + "." + enc({ iss: TEST_ISSUER, aud: audience, sub: "settings-test:" + adminName, username: "", schoolId: "__settings_test__", iat: now, exp: now + minutes * 60 });
+      const more = {};
+      if (extra.agentId && extra.platformSchoolId) { more.agentId = String(extra.agentId); more.platformSchoolId = String(extra.platformSchoolId); }
+      const head = enc({ alg: "RS256", typ: "JWT" }) + "." + enc({ iss: TEST_ISSUER, aud: audience, sub: "settings-test:" + adminName, username: "", schoolId: "__settings_test__", iat: now, exp: now + minutes * 60, ...more });
       return head + "." + crypto.sign("RSA-SHA256", Buffer.from(head), privateKey).toString("base64url");
     },
-    verify(token) { return { ...verifyTest(token), test: true }; },
+    verify(token) {
+      const id = { ...verifyTest(token), test: true };
+      // Signed by our own in-memory key, so these claims can be trusted.
+      const c = parseJson(b64urlDecode(token.split(".")[1]));
+      if (typeof c.agentId === "string" && typeof c.platformSchoolId === "string") { id.agentId = c.agentId; id.platformSchoolId = c.platformSchoolId; }
+      return id;
+    },
   };
 }
 

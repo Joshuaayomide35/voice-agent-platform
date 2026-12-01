@@ -86,7 +86,8 @@ function createService(overrides = {}) {
 
   // Multi-school platform: /platform/api/* and the React admin at /app/.
   const platform = createPlatform({
-    env, publicDir: env.publicDir, store: overrides.platformStore,
+    env, publicDir: env.publicDir, store: overrides.platformStore, testTokens, config, openUpstream,
+    voices: { list: (force) => voices.list({ apiBase: env.xaiApiBase, apiKey: env.xaiKey, fetchImpl: overrides.fetchImpl, force }) },
     // CRM single sign-on uses the same signed RS256 token as Nicky (never the test tokens).
     verifySso: (token) => { if (peekIssuer(token) === TEST_ISSUER) throw Object.assign(new Error("test_token"), { code: "invalid_token" }); return verifyCrm(token); },
   });
@@ -201,6 +202,7 @@ function createService(overrides = {}) {
     ws.on("pong", () => { ws.isAlive = true; });
     const s = new Session(ws, { origin: req.headers.origin || "" }, {
       verify, config, voices: voiceDeps, registry, openUpstream, providers, history, summarize, kb, fetchImpl: overrides.fetchImpl,
+      agents: platform.runtime,
       onEnd: (sess) => sessions.delete(sess),
     });
     sessions.add(s);

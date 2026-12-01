@@ -82,3 +82,82 @@ CREATE TABLE IF NOT EXISTS platform.audit_log (
 );
 CREATE INDEX IF NOT EXISTS audit_school_idx ON platform.audit_log (school_id, at DESC);
 CREATE INDEX IF NOT EXISTS audit_at_idx     ON platform.audit_log (at DESC);
+
+-- ===================== Phase 2: agents and knowledge =====================
+
+-- Voice agents. One school can have many; at most one in-app assistant (Nicky).
+CREATE TABLE IF NOT EXISTS platform.agents (
+  id                   uuid        PRIMARY KEY,
+  school_id            uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  name                 text        NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  type                 text        NOT NULL CHECK (type IN ('sales', 'service', 'onboarding', 'reminders', 'all_in_one', 'in_app_assistant', 'custom')),
+  status               text        NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused')),
+  provider             text        NOT NULL DEFAULT 'grok' CHECK (provider IN ('grok', 'openai')),
+  fallback_provider    text        NOT NULL DEFAULT 'openai' CHECK (fallback_provider IN ('grok', 'openai', 'none')),
+  voice                text        NOT NULL DEFAULT 'eve',
+  openai_voice         text        NOT NULL DEFAULT 'marin',
+  language             text        NOT NULL DEFAULT 'auto',
+  speed                numeric(3,2) NOT NULL DEFAULT 1.00 CHECK (speed BETWEEN 0.75 AND 1.50),
+  max_minutes          integer     NOT NULL DEFAULT 20 CHECK (max_minutes BETWEEN 1 AND 120),
+  greeting             text        NOT NULL DEFAULT '',
+  instructions         text        NOT NULL DEFAULT '',
+  working_hours        jsonb,                       -- NULL = use the school's hours
+  after_hours_message  text        NOT NULL DEFAULT '',
+  tools                jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  version              integer     NOT NULL DEFAULT 1,
+  created_by           uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  updated_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agents_school_idx ON platform.agents (school_id, lower(name));
+CREATE UNIQUE INDEX IF NOT EXISTS agents_one_in_app_idx ON platform.agents (school_id) WHERE type = 'in_app_assistant';
+
+-- Every saved version of an agent, for history and roll back.
+CREATE TABLE IF NOT EXISTS platform.agent_versions (
+  id          bigserial   PRIMARY KEY,
+  agent_id    uuid        NOT NULL REFERENCES platform.agents (id) ON DELETE CASCADE,
+  school_id   uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  version     integer     NOT NULL,
+  snapshot    jsonb       NOT NULL,
+  note        text        NOT NULL DEFAULT '',
+  created_by  uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  user_email  text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (agent_id, version)
+);
+CREATE INDEX IF NOT EXISTS agent_versions_school_idx ON platform.agent_versions (school_id, agent_id, version DESC);
+
+-- Knowledge guides. school_id NULL = global (platform admins); agent_id NULL = whole school.
+CREATE TABLE IF NOT EXISTS platform.kb_documents (
+  id          uuid        PRIMARY KEY,
+  school_id   uuid        REFERENCES platform.schools (id) ON DELETE CASCADE,
+  agent_id    uuid        REFERENCES platform.agents (id) ON DELETE CASCADE,
+  folder      text        NOT NULL DEFAULT '',
+  name        text        NOT NULL,
+  format      text        NOT NULL DEFAULT 'md' CHECK (format IN ('md', 'json', 'txt')),
+  title       text        NOT NULL DEFAULT '',
+  content     text        NOT NULL DEFAULT '' CHECK (length(content) <= 400000),
+  created_by  uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  CHECK (agent_id IS NULL OR school_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS kb_documents_name_idx ON platform.kb_documents
+  (coalesce(school_id::text, ''), coalesce(agent_id::text, ''), lower(folder), lower(name));
+CREATE INDEX IF NOT EXISTS kb_documents_school_idx ON platform.kb_documents (school_id, agent_id);
+
+-- Pictures, videos and PDFs. Files live on disk (storage_key); served at /kb-files/<id>/<filename>.
+CREATE TABLE IF NOT EXISTS platform.kb_media (
+  id           uuid        PRIMARY KEY,
+  school_id    uuid        REFERENCES platform.schools (id) ON DELETE CASCADE,
+  agent_id     uuid        REFERENCES platform.agents (id) ON DELETE CASCADE,
+  folder       text        NOT NULL DEFAULT '',
+  filename     text        NOT NULL,
+  mime         text        NOT NULL,
+  size         bigint      NOT NULL,
+  storage_key  text        NOT NULL,
+  created_by   uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  CHECK (agent_id IS NULL OR school_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS kb_media_school_idx ON platform.kb_media (school_id, agent_id);

@@ -7,6 +7,8 @@ const log = require("../log");
 const { hashPassword, verifyPassword } = require("../admin");
 const { contextFrom, access, requireSuper } = require("./tenancy");
 const { createStore, isUuid, FEATURES } = require("./store");
+const { createAgentsApi } = require("./agents-api");
+const { createRuntime } = require("./runtime");
 
 const SESSION_HOURS = 12;
 const INVITE_HOURS = 72, RESET_HOURS = 2;
@@ -45,12 +47,13 @@ function cleanTimezone(tz) {
   return t;
 }
 
-function createPlatform({ env, verifySso, store, publicDir, mailer }) {
+function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, config, voices, openUpstream }) {
   store = store !== undefined ? store : createStore({ connectionString: env.databaseUrl, poolMax: env.dbPoolMax });
   const enabled = !!store;
   const secureCookie = process.env.ADMIN_COOKIE_SECURE !== "0";
   const failures = new Map(); // ip|email -> { n, until }
   const appDir = path.join(publicDir, "app");
+  const mediaDir = env.platformMediaDir || path.join(__dirname, "..", "..", "config", "platform-media");
 
   const ip = (req) => (env.trustProxy && req.headers["x-forwarded-for"] ? String(req.headers["x-forwarded-for"]).split(",")[0].trim() : (req.socket && req.socket.remoteAddress) || "").replace(/^::ffff:/, "");
   const baseUrl = (req) => (env.publicUrl || ((secureCookie ? "https://" : "http://") + req.headers.host)).replace(/\/$/, "");
@@ -230,6 +233,9 @@ function createPlatform({ env, verifySso, store, publicDir, mailer }) {
   }
   const dupEmail = (e) => e && e.code === "23505" && bad(409, "Someone with this email already has an account.");
 
+  const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env }) : null;
+  const runtime = store ? createRuntime({ store }) : null;
+
   // ---------- routes ----------
   async function api(req, res, url, raw, ctx) {
     const m = req.method;
@@ -251,9 +257,18 @@ function createPlatform({ env, verifySso, store, publicDir, mailer }) {
     const actor = who(ctx);
     const auditCtx = (schoolId, action, targetType, targetId, before, after) => store.audit({ schoolId, user: actor, action, targetType, targetId, before, after, ip: ip(req) });
 
+    // ---- shared helpers for the agent editor ----
+    if (parts[0] === "voices" && m === "GET") return agentsApi.voiceList(req, res);
+    if (parts[0] === "agent-templates" && m === "GET") return agentsApi.templateList(req, res);
+    if (parts[0] === "voice-preview" && m === "POST") {
+      if (ctx.role === "school_staff") throw Object.assign(new Error("forbidden"), { status: 403, problems: ["Your role is view only."] });
+      return agentsApi.preview(req, res);
+    }
+
     // ---- super admin ----
     if (parts[0] === "admin") {
       requireSuper(ctx);
+      if (parts[1] === "knowledge") return agentsApi.admin(req, res, parts.slice(1), actor, (a, t, i, b, af) => auditCtx(null, a, t, i, b, af));
       if (parts[1] === "schools") {
         if (parts.length === 2 && m === "GET") return send(res, 200, { schools: await store.platform.schools({ q: new URL(req.url, "http://x").searchParams.get("q") || "" }) });
         if (parts.length === 2 && m === "POST") {
@@ -262,6 +277,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer }) {
           let s;
           try { s = await store.platform.createSchool(input); } catch (e) { if (e.code === "23505") throw bad(409, "Another school already uses this CRM school ID."); throw e; }
           await auditCtx(s.id, "school.created", "school", s.id, null, input);
+          await agentsApi.ensureInApp(s.id, actor);
           let invite = null;
           if (body.admin_email) {
             const mi = memberInput({ email: body.admin_email, name: body.admin_name, role: "school_admin" }, { partial: false });
@@ -345,6 +361,10 @@ function createPlatform({ env, verifySso, store, publicDir, mailer }) {
       if (!isUuid(sid)) return send(res, 404, { error: "not_found" });
       access(ctx, sid, write ? "write" : "read");
       const sub = parts[2] || "";
+      if (sub === "agents" || sub === "knowledge") {
+        const r = await agentsApi.school(req, res, sid, parts.slice(2), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af));
+        if (r !== null) return r;
+      }
 
       if (!sub && m === "GET") { const s = await store.school.get(sid); return s ? send(res, 200, { school: s }) : send(res, 404, { error: "not_found" }); }
       if (!sub && m === "PATCH") {
@@ -426,7 +446,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer }) {
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
     res.end(body);
   }
@@ -435,6 +455,11 @@ function createPlatform({ env, verifySso, store, publicDir, mailer }) {
   function handle(req, res) {
     const url = (req.url || "/").split("?")[0];
     if (url === "/app") { res.writeHead(302, { Location: "/app/" }); res.end(); return true; }
+    if (url.startsWith("/kb-files/") && enabled) {
+      if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); return true; }
+      agentsApi.serveMedia(req, res, url).catch(() => { if (!res.headersSent) { res.writeHead(500); res.end(); } });
+      return true;
+    }
     if (url.startsWith("/app/")) { if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); } else serveApp(req, res, url); return true; }
     if (!url.startsWith("/platform/api/")) return false;
     if (!enabled) { send(res, 503, { error: "platform_off", problems: ["The platform database is not set up (DATABASE_URL)."] }); return true; }
@@ -450,7 +475,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer }) {
     return true;
   }
 
-  return { handle, enabled, store, purge: () => store && store.sessions.purge() };
+  return { handle, enabled, store, runtime, agentsApi, purge: () => store && store.sessions.purge() };
 }
 
 module.exports = { createPlatform };

@@ -228,7 +228,9 @@ function createStore({ connectionString, pool, poolMax = 10 }) {
     },
   };
 
-  return { users, sessions, tokens, school, platform, audit, check: () => q("SELECT 1 FROM platform.schools LIMIT 1"), close: () => pool.end(), pool };
+  const { agents, kb, media } = require("./agents").agentStore(q);
+
+  return { users, sessions, tokens, school, platform, agents, kb, media, audit, check: () => q("SELECT 1 FROM platform.schools LIMIT 1"), close: () => pool.end(), pool };
 }
 
 module.exports = { createStore, isUuid, FEATURES, sha256 };

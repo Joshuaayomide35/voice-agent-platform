@@ -1,0 +1,343 @@
+"use strict";
+// Phase 2 API: agents (versions, templates, test chats) and knowledge
+// (guides + media) for one school, plus global knowledge for platform admins.
+// Mounted by ./index.js after the tenancy check, so every handler already
+// knows the caller may read (GET) or write (other methods) this school.
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const log = require("../log");
+const { TYPES, TOOLS } = require("./agents");
+const { templates, PICKER } = require("./templates");
+const { OPENAI_VOICES } = require("../providers");
+const { toGuide } = require("../kb-docs");
+const { cleanName, kindOf } = require("../kb-media");
+
+const MEDIA_MAX = 50 * 1024 * 1024, DOC_MAX = 20 * 1024 * 1024;
+const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf" };
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function bad(status, ...problems) { return Object.assign(new Error("bad_request"), { status, problems }); }
+const str = (v, max) => String(v == null ? "" : v).trim().slice(0, max);
+const folderOf = (v) => str(v, 60).replace(/[^A-Za-z0-9 _&-]+/g, "").trim();
+
+function readRaw(req, max) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on("data", (c) => { size += c.length; if (size > max) { reject(bad(413, `File too large. The limit is ${Math.round(max / 1048576)} MB.`)); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function cleanHours(h) {
+  if (h == null) return null;
+  if (typeof h !== "object" || Array.isArray(h)) throw bad(400, "Working hours are not valid.");
+  const out = {};
+  for (const d of DAYS) {
+    const v = h[d];
+    if (v == null || v === false) { out[d] = null; continue; }
+    if (!HHMM.test(v.open || "") || !HHMM.test(v.close || "") || v.open >= v.close) throw bad(400, `Working hours for ${d}: opening time must be before closing time.`);
+    out[d] = { open: v.open, close: v.close };
+  }
+  return out;
+}
+
+// Validates the editable agent fields that are present.
+function agentInput(b, { partial }) {
+  const o = {};
+  const has = (k) => b[k] !== undefined;
+  if (!partial || has("name")) { o.name = str(b.name, 80); if (!o.name) throw bad(400, "Give the agent a name."); }
+  if (has("type")) { if (!TYPES.includes(b.type) || b.type === "in_app_assistant") throw bad(400, "Pick an agent type."); o.type = b.type; }
+  if (has("provider")) { if (!["grok", "openai"].includes(b.provider)) throw bad(400, "Provider must be Grok or OpenAI."); o.provider = b.provider; }
+  if (has("fallback_provider")) { if (!["grok", "openai", "none"].includes(b.fallback_provider)) throw bad(400, "Pick a fallback provider."); o.fallback_provider = b.fallback_provider; }
+  if (has("voice")) { o.voice = str(b.voice, 60).toLowerCase(); if (!/^[a-z0-9_-]{1,60}$/.test(o.voice)) throw bad(400, "Pick a Grok voice."); }
+  if (has("openai_voice")) { o.openai_voice = str(b.openai_voice, 30).toLowerCase(); if (!OPENAI_VOICES.includes(o.openai_voice)) throw bad(400, "Pick an OpenAI voice."); }
+  if (has("language")) { o.language = str(b.language, 10); if (!/^(auto|[a-z]{2}(-[A-Z]{2})?)$/.test(o.language)) throw bad(400, "Pick a language."); }
+  if (has("speed")) { o.speed = Math.round(Number(b.speed) * 100) / 100; if (!(o.speed >= 0.75 && o.speed <= 1.5)) throw bad(400, "Speed must be between 0.75 and 1.5."); }
+  if (has("max_minutes")) { o.max_minutes = Math.round(Number(b.max_minutes)); if (!(o.max_minutes >= 1 && o.max_minutes <= 120)) throw bad(400, "Max call length must be 1 to 120 minutes."); }
+  if (has("greeting")) { o.greeting = String(b.greeting || "").slice(0, 600); }
+  if (has("instructions")) { o.instructions = String(b.instructions || ""); if (o.instructions.length > 120000) throw bad(400, "Instructions are too long (max 120,000 characters)."); }
+  if (has("working_hours")) o.working_hours = cleanHours(b.working_hours);
+  if (has("after_hours_message")) o.after_hours_message = String(b.after_hours_message || "").slice(0, 400);
+  if (has("tools")) { const t = {}; for (const k of TOOLS) t[k] = !!(b.tools && b.tools[k]); o.tools = t; }
+  return o;
+}
+
+function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env }) {
+  const tpl = () => templates({ currentPrompt: safe(() => config.prompt()), currentSettings: safe(() => config.globalSettings()) });
+  function safe(f) { try { return f(); } catch (_) { return undefined; } }
+
+  // Every school gets one in-app assistant (Nicky), made from today's Nicky prompt and settings.
+  async function ensureInApp(schoolId, user) {
+    const cur = await store.agents.inAppAssistant(schoolId);
+    if (cur) return cur;
+    const t = tpl().in_app_assistant;
+    try {
+      return await store.agents.create(schoolId, { ...stripMeta(t), type: "in_app_assistant", note: "Created from the current Nicky settings" }, user);
+    } catch (e) { if (e.code === "23505") return store.agents.inAppAssistant(schoolId); throw e; }
+  }
+  const stripMeta = (t) => { const { description, ...rest } = t; Object.keys(rest).forEach((k) => rest[k] === undefined && delete rest[k]); return rest; };
+
+  async function mustAgent(sid, aid) {
+    const a = await store.agents.get(sid, aid);   // scoped: another school's agent is "not found"
+    if (!a) throw bad(404, "Agent not found.");
+    return a;
+  }
+
+  // ---- media files on disk ----
+  function mediaPath(key) { return path.join(mediaDir, key); }
+  async function saveUpload(req, scope, user, audit) {
+    const u = new URL(req.url, "http://x").searchParams;
+    const name = String(u.get("name") || "");
+    const folder = folderOf(u.get("folder"));
+    const kind = kindOf(name);
+    if (kind) {
+      const clean = cleanName(name);
+      const buf = await readRaw(req, MEDIA_MAX);
+      if (!buf.length) throw bad(400, "The file is empty.");
+      const id = crypto.randomUUID();
+      const ext = clean.split(".").pop();
+      const key = (scope.schoolId || "global") + "/" + id + "." + ext;
+      fs.mkdirSync(path.dirname(mediaPath(key)), { recursive: true });
+      fs.writeFileSync(mediaPath(key), buf, { flag: "wx" });
+      const m = await store.media.create(scope.schoolId, { id, agentId: scope.agentId, folder, filename: clean, mime: MIME[ext], size: buf.length, storageKey: key }, user);
+      await audit("knowledge.media_added", "kb_media", m.id, null, { filename: clean, folder });
+      return { kind: "media", media: { ...m, url: `/kb-files/${m.id}/${m.filename}` } };
+    }
+    const buf = await readRaw(req, DOC_MAX);
+    let g;
+    try { g = toGuide(name, buf); } catch (e) { throw bad(400, e.status ? e.message : "Could not read that document. Use Word (.docx), .txt or .md."); }
+    const doc = await createDoc(scope, { folder, name: g.name, content: g.text }, user);
+    await audit("knowledge.doc_added", "kb_document", doc.id, null, { title: doc.title, folder });
+    return { kind: "guide", doc };
+  }
+  async function createDoc(scope, { folder, name, content }, user) {
+    let n = name, i = 2;
+    for (;;) {
+      try {
+        return scope.schoolId ? await store.kb.create(scope.schoolId, { agentId: scope.agentId, folder, name: n, content }, user)
+          : await store.kb.createGlobal({ folder, name: n, content }, user);
+      } catch (e) {
+        if (e.code !== "23505" || i > 50) throw e;
+        n = name.replace(/(\.[a-z]+)$/i, `-${i++}$1`);
+      }
+    }
+  }
+  function docInput(b, { partial }) {
+    const o = {};
+    if (!partial || b.content !== undefined) { o.content = String(b.content || ""); if (o.content.length > 400000) throw bad(400, "That guide is too long. Split it into smaller guides."); if (!partial && !o.content.trim()) throw bad(400, "Write something in the guide."); }
+    if (b.folder !== undefined) o.folder = folderOf(b.folder);
+    if (!partial) {
+      const t = str(b.title, 120) || (/^#\s+(.+)$/m.exec(o.content) || [])[1] || "guide";
+      o.name = t.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) + ".md";
+      if (!/^#\s/m.test(o.content.split("\n").slice(0, 3).join("\n")) && str(b.title, 120)) o.content = "# " + str(b.title, 120) + "\n\n" + o.content;
+    }
+    return o;
+  }
+  const mediaOut = (m) => ({ ...m, url: `/kb-files/${m.id}/${m.filename}` });
+
+  // ---------------- one school ----------------
+  async function school(req, res, sid, parts, ctx, actor, audit) {
+    const m = req.method;
+    const [sub, id, sub2, id2, sub3] = parts; // e.g. agents/:id/versions/:v/restore
+
+    if (sub === "agents") {
+      if (!id && m === "GET") { await ensureInApp(sid, actor); return send(res, 200, { agents: await store.agents.list(sid) }); }
+      if (!id && m === "POST") {
+        const b = await readBody(req);
+        const all = tpl();
+        const key = PICKER.includes(b.template) ? b.template : "custom";
+        const base = key === "custom" ? { name: "New agent", greeting: "", instructions: "# Role\nYou are the assistant for {{school_name}}." } : stripMeta(all[key]);
+        const input = { ...base, ...agentInput({ ...b, name: b.name || base.name }, { partial: true }), type: key === "custom" ? "custom" : key };
+        const a = await store.agents.create(sid, { ...input, note: key === "custom" ? "Created" : `Created from the ${all[key].name} template` }, actor);
+        await audit("agent.created", "agent", a.id, null, { name: a.name, type: a.type });
+        return send(res, 201, { agent: a });
+      }
+      if (!id) return send(res, 404, { error: "not_found" });
+      const agent = await mustAgent(sid, id);
+      if (!sub2 && m === "GET") return send(res, 200, { agent, versions: await store.agents.versions(sid, id) });
+      if (!sub2 && m === "PATCH") {
+        const b = await readBody(req);
+        const input = agentInput(b, { partial: true });
+        if (agent.type === "in_app_assistant") delete input.type;
+        const r = await store.agents.update(sid, id, input, actor, str(b.note, 200));
+        if (r.changed) await audit("agent.updated", "agent", id, { version: agent.version }, { version: r.agent.version, fields: Object.keys(input).filter((k) => JSON.stringify(input[k]) !== JSON.stringify(agent[k])) });
+        return send(res, 200, { agent: r.agent, changed: r.changed, versions: await store.agents.versions(sid, id) });
+      }
+      if (!sub2 && m === "DELETE") {
+        if (agent.type === "in_app_assistant") throw bad(400, "Nicky can't be deleted. Pause it instead.");
+        const keys = await store.media.keysForAgent(sid, id);
+        await store.agents.remove(sid, id);
+        for (const k of keys) { try { fs.unlinkSync(mediaPath(k)); } catch (_) {} }
+        await audit("agent.deleted", "agent", id, { name: agent.name, type: agent.type }, null);
+        return send(res, 200, { ok: true });
+      }
+      if (sub2 === "status" && m === "POST") {
+        const b = await readBody(req);
+        if (!["active", "paused"].includes(b.status)) throw bad(400, "Status must be active or paused.");
+        const a = await store.agents.setStatus(sid, id, b.status);
+        await audit(b.status === "paused" ? "agent.paused" : "agent.resumed", "agent", id, { status: agent.status }, { status: b.status });
+        return send(res, 200, { agent: a });
+      }
+      if (sub2 === "copy" && m === "POST") {
+        const { id: _i, school_id, status, version, created_at, updated_at, ...fields } = agent;
+        const a = await store.agents.create(sid, { ...fields, type: agent.type === "in_app_assistant" ? "custom" : agent.type, name: ("Copy of " + agent.name).slice(0, 80), note: `Copied from ${agent.name} v${agent.version}` }, actor);
+        await audit("agent.copied", "agent", a.id, null, { from: agent.id, name: a.name });
+        return send(res, 201, { agent: a });
+      }
+      if (sub2 === "versions") {
+        if (!id2 && m === "GET") return send(res, 200, { versions: await store.agents.versions(sid, id) });
+        if (id2 && !sub3 && m === "GET") { const v = await store.agents.version(sid, id, id2); return v ? send(res, 200, { version: v }) : send(res, 404, { error: "not_found" }); }
+        if (id2 && sub3 === "restore" && m === "POST") {
+          const r = await store.agents.rollback(sid, id, id2, actor);
+          if (!r) return send(res, 404, { error: "not_found" });
+          await audit("agent.rolled_back", "agent", id, { version: agent.version }, { version: r.agent.version, restored: Number(id2) });
+          return send(res, 200, { agent: r.agent, changed: r.changed, versions: await store.agents.versions(sid, id) });
+        }
+      }
+      // A short-lived token for the Test agent panel: the chat runs this agent's saved settings.
+      if (sub2 === "test-token" && m === "POST") {
+        return send(res, 200, { token: testTokens.issue(actor.email, 5, { agentId: id, platformSchoolId: sid }) });
+      }
+      return send(res, 404, { error: "not_found" });
+    }
+
+    if (sub === "knowledge") {
+      const sp = new URL(req.url, "http://x").searchParams;
+      // scope: ?agent=<id> for one agent's private guides, otherwise school-wide
+      const scopeFrom = async (agentId) => {
+        if (agentId && agentId !== "school") { await mustAgent(sid, agentId); return { schoolId: sid, agentId }; }
+        return { schoolId: sid, agentId: null };
+      };
+      if (!id && m === "GET") {
+        const scope = await scopeFrom(sp.get("agent"));
+        const [docs, media] = await Promise.all([store.kb.list(sid, scope), store.media.list(sid, scope)]);
+        return send(res, 200, { docs, media: media.map(mediaOut) });
+      }
+      if (id === "global" && m === "GET") {
+        const [docs, media] = await Promise.all([store.kb.listGlobal(), store.media.list(null)]);
+        return send(res, 200, { docs, media: media.map(mediaOut), readOnly: !ctx.isSuper });
+      }
+      if (id === "global" && sub2 === "docs" && id2 && m === "GET") { const d = await store.kb.getGlobal(id2); return d ? send(res, 200, { doc: d, readOnly: true }) : send(res, 404, { error: "not_found" }); }
+      if (id === "upload" && m === "POST") {
+        const scope = await scopeFrom(sp.get("agent"));
+        const out = await saveUpload(req, scope, actor, (a, t, i, b4, af) => audit(a, t, i, b4, { ...af, agent: scope.agentId }));
+        return send(res, 201, out);
+      }
+      if (id === "docs") {
+        if (!sub2 && m === "POST") {
+          const b = await readBody(req);
+          const scope = await scopeFrom(b.agentId);
+          const doc = await createDoc(scope, docInput(b, { partial: false }), actor);
+          await audit("knowledge.doc_added", "kb_document", doc.id, null, { title: doc.title, agent: scope.agentId });
+          return send(res, 201, { doc });
+        }
+        if (sub2 && m === "GET") { const d = await store.kb.get(sid, sub2); return d ? send(res, 200, { doc: d }) : send(res, 404, { error: "not_found" }); }
+        if (sub2 && m === "PATCH") {
+          const cur = await store.kb.get(sid, sub2);
+          if (!cur) return send(res, 404, { error: "not_found" });
+          const d = await store.kb.update(sid, sub2, docInput(await readBody(req), { partial: true }));
+          await audit("knowledge.doc_updated", "kb_document", d.id, { size: cur.size }, { title: d.title, size: d.size });
+          return send(res, 200, { doc: d });
+        }
+        if (sub2 && m === "DELETE") {
+          const cur = await store.kb.get(sid, sub2);
+          if (!cur) return send(res, 404, { error: "not_found" });
+          await store.kb.remove(sid, sub2);
+          await audit("knowledge.doc_removed", "kb_document", sub2, { title: cur.title }, null);
+          return send(res, 200, { ok: true });
+        }
+      }
+      if (id === "media" && sub2 && m === "DELETE") {
+        const r = await store.media.remove(sid, sub2);
+        if (!r) return send(res, 404, { error: "not_found" });
+        try { fs.unlinkSync(mediaPath(r.storage_key)); } catch (_) {}
+        await audit("knowledge.media_removed", "kb_media", sub2, null, null);
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: "not_found" });
+    }
+    return null; // not ours
+  }
+
+  // ---------------- global knowledge (platform admins) ----------------
+  async function admin(req, res, parts, actor, audit) {
+    const m = req.method;
+    const [, id, sub2] = parts; // knowledge/...
+    const scope = { schoolId: null, agentId: null };
+    if (!id && m === "GET") { const [docs, media] = await Promise.all([store.kb.listGlobal(), store.media.list(null)]); return send(res, 200, { docs, media: media.map(mediaOut) }); }
+    if (id === "upload" && m === "POST") return send(res, 201, await saveUpload(req, scope, actor, audit));
+    if (id === "docs") {
+      if (!sub2 && m === "POST") { const doc = await createDoc(scope, docInput(await readBody(req), { partial: false }), actor); await audit("knowledge.doc_added", "kb_document", doc.id, null, { title: doc.title, scope: "global" }); return send(res, 201, { doc }); }
+      if (sub2 && m === "GET") { const d = await store.kb.getGlobal(sub2); return d ? send(res, 200, { doc: d }) : send(res, 404, { error: "not_found" }); }
+      if (sub2 && m === "PATCH") { const d = await store.kb.updateGlobal(sub2, docInput(await readBody(req), { partial: true })); if (!d) return send(res, 404, { error: "not_found" }); await audit("knowledge.doc_updated", "kb_document", d.id, null, { title: d.title, scope: "global" }); return send(res, 200, { doc: d }); }
+      if (sub2 && m === "DELETE") { const n = await store.kb.removeGlobal(sub2); if (!n) return send(res, 404, { error: "not_found" }); await audit("knowledge.doc_removed", "kb_document", sub2, null, { scope: "global" }); return send(res, 200, { ok: true }); }
+    }
+    if (id === "media" && sub2 && m === "DELETE") {
+      const r = await store.media.remove(null, sub2);
+      if (!r) return send(res, 404, { error: "not_found" });
+      try { fs.unlinkSync(mediaPath(r.storage_key)); } catch (_) {}
+      await audit("knowledge.media_removed", "kb_media", sub2, null, { scope: "global" });
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { error: "not_found" });
+  }
+
+  // ---------------- shared: voices, preview, templates ----------------
+  async function voiceList(req, res) {
+    let grok = [];
+    try { const c = await voices.list(); grok = c.ids || []; } catch (_) {}
+    return send(res, 200, { grok, openai: OPENAI_VOICES });
+  }
+  async function preview(req, res) {
+    const b = await readBody(req);
+    const provider = b.provider === "openai" ? "openai" : "grok";
+    const voice = String(b.voice || "").toLowerCase();
+    if (!/^[a-z0-9_-]{1,60}$/.test(voice)) throw bad(400, "Pick a voice first.");
+    if (provider === "openai" ? !env.openaiKey : !(env.xaiKey || env.xaiTokenUrl)) throw bad(400, `The ${provider === "openai" ? "OpenAI" : "xAI"} key is not set on the server.`);
+    if (!openUpstream) throw bad(503, "Voice preview is not available.");
+    try {
+      const s = config.globalSettings();
+      const audio = await require("../voice-preview").preview({ provider, voice, name: str(b.name, 80) || s.agentName, openUpstream, settings: s });
+      res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": audio.length, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      return res.end(audio);
+    } catch (e) {
+      log.warn("voice_preview_failed", { provider, voice, msg: String(e.message).slice(0, 120) });
+      throw bad(502, "Could not play this voice. It may not exist for this provider.");
+    }
+  }
+  function templateList(req, res) {
+    const all = tpl();
+    return send(res, 200, { templates: PICKER.map((k) => ({ key: k, name: all[k].name, description: all[k].description })) });
+  }
+
+  // GET /kb-files/<id>/<name>: media for chat cards (random id, like an unlisted link).
+  async function serveMedia(req, res, url) {
+    const mm = /^\/kb-files\/([0-9a-f-]{36})\/([A-Za-z0-9][A-Za-z0-9._-]{0,119})$/i.exec(url);
+    if (!mm) { res.writeHead(404); return res.end(); }
+    const m = await store.media.byId(mm[1]);
+    if (!m || m.filename !== mm[2]) { res.writeHead(404); return res.end(); }
+    const file = mediaPath(m.storage_key);
+    let st; try { st = fs.statSync(file); } catch (_) { res.writeHead(404); return res.end(); }
+    const base = { "Content-Type": m.mime, "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "cross-origin" };
+    if (m.mime === "application/pdf") base["Content-Disposition"] = "inline";
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+    if (r && (r[1] || r[2])) {
+      const start = r[1] ? Number(r[1]) : Math.max(0, st.size - Number(r[2]));
+      const end = r[1] && r[2] ? Math.min(Number(r[2]), st.size - 1) : st.size - 1;
+      if (start > end || start >= st.size) { res.writeHead(416, { "Content-Range": "bytes */" + st.size }); return res.end(); }
+      res.writeHead(206, { ...base, "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1 });
+      if (req.method === "HEAD") return res.end();
+      return fs.createReadStream(file, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...base, "Content-Length": st.size });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(file).pipe(res);
+  }
+
+  return { school, admin, voiceList, preview, templateList, serveMedia, ensureInApp };
+}
+
+module.exports = { createAgentsApi, agentInput };
