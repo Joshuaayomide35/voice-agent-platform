@@ -296,3 +296,119 @@ CREATE TABLE IF NOT EXISTS platform.call_actions (
   at         timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS call_actions_call_idx ON platform.call_actions (school_id, call_id, at);
+
+-- ============================================================
+-- Phase 4: CRM integration, Platform API keys, signed webhooks.
+-- Secrets are referenced by name: Key Vault / environment first, then the
+-- encrypted fallback in platform.secrets (AES-256-GCM, key PLATFORM_ENCRYPTION_KEY).
+-- ============================================================
+
+-- Encrypted secrets a school enters in the admin (CRM token, webhook signing
+-- secret, its own Twilio account). Names are generated (S_...), never chosen.
+CREATE TABLE IF NOT EXISTS platform.secrets (
+  id          uuid        PRIMARY KEY,
+  school_id   uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  name        text        NOT NULL CHECK (name ~ '^S_[A-Z0-9_]{4,80}$'),
+  value_enc   text        NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (name)
+);
+CREATE INDEX IF NOT EXISTS secrets_school_idx ON platform.secrets (school_id);
+
+CREATE TABLE IF NOT EXISTS platform.crm_connections (
+  id               uuid        PRIMARY KEY,
+  school_id        uuid        NOT NULL UNIQUE REFERENCES platform.schools (id) ON DELETE CASCADE,
+  mode             text        NOT NULL DEFAULT 'sandbox' CHECK (mode IN ('sandbox', 'live')),
+  base_url         text        NOT NULL DEFAULT '',
+  auth_secret_ref  text        NOT NULL DEFAULT '' CHECK (auth_secret_ref = '' OR auth_secret_ref ~ '^[A-Z][A-Z0-9_]{0,80}$'),
+  auth_header      text        NOT NULL DEFAULT 'Authorization',
+  auth_scheme      text        NOT NULL DEFAULT 'Bearer',
+  endpoints        jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  field_mapping    jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  last_test_at     timestamptz,
+  last_test_ok     boolean,
+  last_test_note   text,
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+
+-- Sandbox CRM: a small built-in CRM per school for end-to-end tests.
+CREATE TABLE IF NOT EXISTS platform.crm_sandbox_records (
+  id          uuid        PRIMARY KEY,
+  school_id   uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  kind        text        NOT NULL CHECK (kind IN ('student', 'lead', 'lesson', 'note', 'task')),
+  person_id   uuid,
+  phone       text,
+  data        jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  status      text        NOT NULL DEFAULT 'active',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS crm_sandbox_school_idx ON platform.crm_sandbox_records (school_id, kind, created_at DESC);
+CREATE INDEX IF NOT EXISTS crm_sandbox_phone_idx ON platform.crm_sandbox_records (school_id, phone);
+
+-- Platform API keys. Only the SHA-256 hash is stored. A key with no school is
+-- a platform key (super admin only, scope schools:write) -- the one exception,
+-- like super-admin users.
+CREATE TABLE IF NOT EXISTS platform.api_keys (
+  id            uuid        PRIMARY KEY,
+  school_id     uuid        REFERENCES platform.schools (id) ON DELETE CASCADE,
+  name          text        NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  key_hash      text        NOT NULL UNIQUE,
+  key_prefix    text        NOT NULL,
+  scopes        text[]      NOT NULL DEFAULT '{}',
+  created_by    uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  last_used_at  timestamptz,
+  revoked       boolean     NOT NULL DEFAULT false,
+  revoked_at    timestamptz,
+  CHECK (school_id IS NOT NULL OR 'schools:write' = ANY (scopes))
+);
+CREATE INDEX IF NOT EXISTS api_keys_school_idx ON platform.api_keys (school_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS platform.webhooks (
+  id           uuid        PRIMARY KEY,
+  school_id    uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  url          text        NOT NULL,
+  description  text        NOT NULL DEFAULT '',
+  events       text[]      NOT NULL DEFAULT '{}',
+  secret_ref   text        NOT NULL CHECK (secret_ref ~ '^[A-Z][A-Z0-9_]{0,80}$'),
+  active       boolean     NOT NULL DEFAULT true,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS webhooks_school_idx ON platform.webhooks (school_id);
+
+CREATE TABLE IF NOT EXISTS platform.webhook_deliveries (
+  id              uuid        PRIMARY KEY,
+  webhook_id      uuid        NOT NULL REFERENCES platform.webhooks (id) ON DELETE CASCADE,
+  school_id       uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  event           text        NOT NULL,
+  payload         jsonb       NOT NULL,
+  status          text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivering', 'succeeded', 'failed')),
+  attempts        integer     NOT NULL DEFAULT 0,
+  next_retry_at   timestamptz NOT NULL DEFAULT now(),
+  last_status     integer,
+  last_error      text,
+  attempt_log     jsonb       NOT NULL DEFAULT '[]'::jsonb,
+  is_test         boolean     NOT NULL DEFAULT false,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  delivered_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS webhook_deliveries_queue_idx ON platform.webhook_deliveries (status, next_retry_at);
+CREATE INDEX IF NOT EXISTS webhook_deliveries_hook_idx ON platform.webhook_deliveries (school_id, webhook_id, created_at DESC);
+
+-- Phone numbers: how the school brought the number.
+--   platform   bought / assigned from the platform's Twilio account
+--   forwarded  the school forwards its existing number to this one
+--   byo_twilio the school's own Twilio account (credential_ref S_...)
+--   sip        the school's SIP trunk
+ALTER TABLE platform.phone_numbers ADD COLUMN IF NOT EXISTS source         text NOT NULL DEFAULT 'platform';
+ALTER TABLE platform.phone_numbers ADD COLUMN IF NOT EXISTS forward_from   text;
+ALTER TABLE platform.phone_numbers ADD COLUMN IF NOT EXISTS caller_id_e164 text;
+ALTER TABLE platform.phone_numbers ADD COLUMN IF NOT EXISTS caller_id_status text NOT NULL DEFAULT 'none';
+ALTER TABLE platform.phone_numbers ADD COLUMN IF NOT EXISTS sip_uri        text;
+ALTER TABLE platform.phone_numbers DROP CONSTRAINT IF EXISTS phone_numbers_source_check;
+ALTER TABLE platform.phone_numbers ADD CONSTRAINT phone_numbers_source_check CHECK (source IN ('platform', 'forwarded', 'byo_twilio', 'sip'));
+ALTER TABLE platform.phone_numbers DROP CONSTRAINT IF EXISTS phone_numbers_caller_id_status_check;
+ALTER TABLE platform.phone_numbers ADD CONSTRAINT phone_numbers_caller_id_status_check CHECK (caller_id_status IN ('none', 'pending', 'verified'));
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS caller_name text;

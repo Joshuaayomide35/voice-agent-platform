@@ -16,8 +16,8 @@ const { createTwilio } = require("./twilio");
 
 const NAMES = ["twilio"];
 
-function createCarriers({ env, fetchImpl, overrides = {} } = {}) {
-  const list = { twilio: overrides.twilio || createTwilio({ env, fetchImpl }) };
+function createCarriers({ env, fetchImpl, lookup, overrides = {} } = {}) {
+  const list = { twilio: overrides.twilio || createTwilio({ env, fetchImpl, lookup }) };
   return {
     names: NAMES,
     get(name) {

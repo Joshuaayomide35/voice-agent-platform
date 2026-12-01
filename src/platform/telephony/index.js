@@ -14,6 +14,7 @@ const WebSocket = require("ws");
 const log = require("../../log");
 const { telephonyStore, isUuid } = require("./store");
 const { createCarriers } = require("./carriers");
+const { createTwilio } = require("./carriers/twilio");
 const { routeInbound, afterHoursLine } = require("./routing");
 const { PhoneCall } = require("./phone-call");
 const { finalizeCall, createCallSummarizer, rates } = require("./finalize");
@@ -47,9 +48,11 @@ function readRaw(req, max) {
   });
 }
 
-function createTelephony({ env, store, runtime, config, openUpstream, providers, voices, kbFallback, fetchImpl = globalThis.fetch, carriers, summarizeCall, rateTable, now = () => new Date() }) {
+function createTelephony({ env, store, runtime, config, openUpstream, providers, voices, kbFallback, fetchImpl = globalThis.fetch, carriers, summarizeCall, rateTable, now = () => new Date(), crm, events, secrets }) {
   const tel = telephonyStore((t, p) => store.pool.query(t, p), store.pool);
-  carriers = carriers || createCarriers({ env: process.env, fetchImpl });
+  // Carrier credentials: environment / Key Vault, or a school's own (encrypted) account.
+  carriers = carriers || createCarriers({ env: process.env, fetchImpl, lookup: secrets ? (name) => secrets.peek(name) : undefined });
+  const warm = () => (secrets ? secrets.load().catch(() => {}) : Promise.resolve());
   const summarize = summarizeCall !== undefined ? summarizeCall : createCallSummarizer({ env, fetchImpl });
   const secret = process.env.TELEPHONY_SECRET || crypto.randomBytes(32).toString("hex");
   if (!process.env.TELEPHONY_SECRET) log.info("telephony_secret_generated", { note: "set TELEPHONY_SECRET when running more than one server" });
@@ -68,10 +71,23 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     const p = (async () => {
       const done = await finalizeCall({ tel, schoolId: call.school_id, callId: call.id, status, endReason, endedAt: now(), summarizeCall: summarize, rateTable });
       if (done && done.contact_id) await settleContact(done).catch((e) => log.warn("contact_settle_failed", { code: e.code || e.name }));
+      if (done && events) {
+        const pub = publicCall(done);
+        await events.emit(done.school_id, "call.ended", { call: pub });
+        if (done.needs_attention) await events.emit(done.school_id, "needs_attention", { call: pub });
+      }
       return done;
     })();
     finalizing.set(call.id, p);
     try { return await p; } finally { setTimeout(() => finalizing.delete(call.id), 60000).unref?.(); }
+  }
+
+  // The call as API users and webhooks see it.
+  function publicCall(c) {
+    return { id: c.id, direction: c.direction, channel: c.channel, from: c.from_number, to: c.to_number, agent_id: c.agent_id, agent_name: c.agent_name, caller_name: c.caller_name || null,
+      campaign_id: c.campaign_id, contact_id: c.contact_id, status: c.status, end_reason: c.end_reason, outcome: c.outcome, summary: c.summary, mood: c.mood,
+      needs_attention: c.needs_attention, callback_requested: c.callback_requested, after_hours: c.after_hours, duration_sec: c.duration_sec, cost_cents: c.cost_cents,
+      created_at: c.created_at, answered_at: c.answered_at, ended_at: c.ended_at };
   }
 
   // Campaign contact after its call: done, retry later, or give up.
@@ -90,6 +106,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
 
   // ---------- outbound ----------
   async function placeCall({ schoolId, agent, number, to, campaign, contact, user, isTest, base }) {
+    await warm();
     const carrier = carriers.get(number.carrier);
     if (!carrier.configured(number.credential_ref)) throw bad(503, "Phone calls are not set up yet: add the Twilio account details (" + number.credential_ref + "_ACCOUNT_SID and " + number.credential_ref + "_AUTH_TOKEN) to Key Vault or the server settings.");
     base = base || configuredBase;
@@ -98,7 +115,9 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
       campaign_id: campaign ? campaign.id : null, contact_id: contact ? contact.id : null, is_test: !!isTest, created_by: user ? user.id : null });
     const q = "?call=" + call.id + "&sig=" + sign(call.id + ":out");
     try {
-      const r = await carrier.createCall(number.credential_ref, { to, from: number.e164, answerUrl: base + "/twilio/outbound" + q, statusUrl: base + "/twilio/status" + q, detectMachine: !!campaign });
+      const dialTo = number.source === "sip" && number.sip_uri ? "sip:" + to + "@" + String(number.sip_uri).replace(/^sips?:/, "").replace(/^[^@]*@/, "") : to;
+      const callerId = number.source === "forwarded" && number.caller_id_status === "verified" && number.caller_id_e164 ? number.caller_id_e164 : number.e164;
+      const r = await carrier.createCall(number.credential_ref, { to: dialTo, from: callerId, answerUrl: base + "/twilio/outbound" + q, statusUrl: base + "/twilio/status" + q, detectMachine: !!campaign });
       return tel.calls.update(schoolId, call.id, { carrier_call_sid: r.callSid, status: r.status === "queued" ? "queued" : r.status });
     } catch (e) {
       await tel.calls.update(schoolId, call.id, { status: "failed", end_reason: "carrier_error" });
@@ -140,6 +159,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
 
   // ---------- carrier webhooks ----------
   async function verifyCarrier(req, form, ref) {
+    await warm();
     const carrier = carriers.get("twilio");
     const url = baseOf(req) + req.url;
     return carrier.verify({ ref: ref || "TWILIO", url, params: form.params, header: req.headers["x-twilio-signature"] });
@@ -233,6 +253,17 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     return xmlOut(res, await afterDial(call, twilio.dialResult(form.params), u.searchParams.get("agent"), baseOf(req)));
   }
 
+  // Result of verifying a school's own number as caller ID.
+  async function callerIdHook(req, res, u) {
+    const form = await readForm(req);
+    const id = u.searchParams.get("number"), sid = u.searchParams.get("school");
+    if (!isUuid(id) || !isUuid(sid) || !signed(sid + ":" + id + ":cid", u.searchParams.get("sig"))) return deny(res);
+    if (!(await verifyCarrier(req, form, "TWILIO"))) return deny(res);
+    const ok = form.params.VerificationStatus === "success";
+    await tel.numbers.update(sid, id, { caller_id_status: ok ? "verified" : "none" });
+    res.writeHead(204); res.end();
+  }
+
   // Shared by the webhook and tests: the person answered, or not.
   async function afterDial(call, d, agentId, base) {
     const twilio = carriers.get(call.carrier || "twilio");
@@ -288,7 +319,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     const carrier = carriers.get(call.carrier || "twilio");
     const pc = new PhoneCall({ transport, ws, streamSid, control, sideband, mode, call, number, school, agent, contact }, {
       tel, store, runtime, openUpstream, providers, voices, config, carrier, ref: number ? number.credential_ref : "TWILIO",
-      publicUrl: configuredBase || lastBase, sign, fetchImpl, kbFallback,
+      publicUrl: configuredBase || lastBase, sign, fetchImpl, kbFallback, crm, events,
       finalize: (c, o) => finalize(c, o), onEnd: (x) => live.delete(x),
     });
     live.add(pc);
@@ -340,6 +371,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
       : p === "/twilio/outbound" ? outboundAnswer(req, res, u)
       : p === "/twilio/status" ? statusHook(req, res, u)
       : p === "/twilio/dial-result" ? dialResult(req, res, u)
+      : p === "/twilio/caller-id" ? callerIdHook(req, res, u)
       : p === "/openai/sip" ? openaiSip(req, res)
       : null;
     if (!run) { res.writeHead(404); res.end(); return true; }
@@ -398,15 +430,87 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
 
     // ----- phone numbers -----
     if (sub === "phone-numbers") {
+      if (!id && m === "GET") await warm();
       if (!id && m === "GET") return send(res, 200, { numbers: await tel.numbers.list(sid), carrierReady: twilio.configured("TWILIO"), webhookUrl: (configuredBase || baseOf(req)) + "/twilio/voice", phoneCallsOn: !!sch.features.phone_calls });
       if (id === "carrier" && m === "GET") {
         const ref = /^[A-Z][A-Z0-9_]{0,40}$/.test(u.searchParams.get("ref") || "") ? u.searchParams.get("ref") : "TWILIO";
         if (!twilio.configured(ref)) return send(res, 200, { numbers: [], configured: false });
         return send(res, 200, { numbers: await twilio.listNumbers(ref), configured: true });
       }
+      const base = configuredBase || baseOf(req);
+      const addNumber = async (n, extra = {}) => {
+        await checkRefs(sid, { agent_id: n.agent_id });
+        let row;
+        try { row = await tel.numbers.create(sid, n); } catch (e) { if (e.code === "23505") throw bad(409, "This number is already added (here or in another school)."); throw e; }
+        if (Object.keys(extra).length) row = await tel.numbers.update(sid, row.id, extra);
+        return row;
+      };
+      // (1) Buy from the platform's Twilio account
+      if (id === "available" && m === "GET") {
+        await warm();
+        if (!twilio.configured("TWILIO")) return send(res, 200, { numbers: [], configured: false });
+        return send(res, 200, { configured: true, numbers: await twilio.searchAvailable("TWILIO", { country: (u.searchParams.get("country") || "US").toUpperCase(), areaCode: u.searchParams.get("area_code"), contains: u.searchParams.get("contains") }) });
+      }
+      if (id === "buy" && m === "POST") {
+        const b = await readBody(req);
+        const num = e164(b.e164);
+        if (!E164.test(num)) throw bad(400, "Pick a number to buy.");
+        if (b.confirm !== true) throw bad(400, "Confirm the purchase: the number is billed monthly to the platform's Twilio account.");
+        await warm();
+        const bought = await twilio.buyNumber("TWILIO", { e164: num, voiceUrl: base + "/twilio/voice", statusUrl: base + "/twilio/status", label: str(b.label, 60) || sch.name });
+        const row = await addNumber({ e164: bought.e164, label: str(b.label, 80), carrier: "twilio", carrier_sid: bought.sid, credential_ref: "TWILIO", agent_id: b.agent_id || null }, { source: "platform" });
+        await audit("phone_number.bought", "phone_number", row.id, null, { e164: row.e164 });
+        return send(res, 201, { number: row, connected: true });
+      }
+      // (2) Forward the school's existing number to one of the platform's numbers
+      if (id === "forward" && m === "POST") {
+        const b = await readBody(req);
+        const from = e164(b.forward_from);
+        if (!E164.test(from)) throw bad(400, "Enter your existing number in international format, like +15551234567.");
+        const target = e164(b.e164);
+        if (!E164.test(target)) throw bad(400, "Pick the platform number your calls will be forwarded to.");
+        const row = await addNumber({ e164: target, label: str(b.label, 80) || "Forwarded from " + from, carrier: "twilio", carrier_sid: str(b.carrier_sid, 64) || null, credential_ref: "TWILIO", agent_id: b.agent_id || null }, { source: "forwarded", forward_from: from, caller_id_e164: from, caller_id_status: "none" });
+        await warm();
+        let connected = false;
+        if (row.carrier_sid && twilio.configured("TWILIO")) { try { await twilio.pointNumber("TWILIO", row.carrier_sid, { voiceUrl: base + "/twilio/voice", statusUrl: base + "/twilio/status" }); connected = true; } catch (_) {} }
+        await audit("phone_number.forward_added", "phone_number", row.id, null, { e164: row.e164, forward_from: from });
+        return send(res, 201, { number: row, connected });
+      }
+      // (3) The school's own Twilio account, or its SIP trunk
+      if (id === "import" && m === "POST") {
+        const b = await readBody(req);
+        if (b.kind === "sip") {
+          const num = e164(b.e164);
+          if (!E164.test(num)) throw bad(400, "Enter the number in international format.");
+          const uri = str(b.sip_uri, 200);
+          if (!/^sips?:[A-Za-z0-9._+%-]*@?[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?(;[A-Za-z0-9=._-]+)*$/.test(uri)) throw bad(400, "Enter the SIP trunk address, like sip:trunk.example.com or sips:pbx.example.com:5061.");
+          const row = await addNumber({ e164: num, label: str(b.label, 80), carrier: "twilio", credential_ref: "TWILIO", agent_id: b.agent_id || null }, { source: "sip", sip_uri: uri });
+          await audit("phone_number.sip_added", "phone_number", row.id, null, { e164: row.e164 });
+          return send(res, 201, { number: row, inboundUrl: base + "/twilio/voice" });
+        }
+        const accountSid = str(b.account_sid, 64), authToken = str(b.auth_token, 128);
+        if (!/^AC[0-9a-f]{32}$/i.test(accountSid) || authToken.length < 16) throw bad(400, "Enter your Twilio Account SID (starts with AC) and Auth Token.");
+        const temp = createTwilio({ env: { BYO_ACCOUNT_SID: accountSid, BYO_AUTH_TOKEN: authToken }, fetchImpl });
+        let list;
+        try { list = await temp.listNumbers("BYO"); } catch (e) { throw bad(400, "Twilio did not accept these details: " + e.message.replace(/^Twilio: /, "")); }
+        if (!b.number_sid) return send(res, 200, { numbers: list });   // step 1: show the account's numbers
+        const pick = list.find((x) => x.sid === b.number_sid);
+        if (!pick) throw bad(400, "That number is not in this Twilio account.");
+        if (!secrets) throw bad(503, "Secret storage is not available on this server.");
+        const ref = secrets.newName("TW");
+        await secrets.set(sid, ref + "_ACCOUNT_SID", accountSid);
+        await secrets.set(sid, ref + "_AUTH_TOKEN", authToken);
+        const row = await addNumber({ e164: pick.e164, label: str(b.label, 80) || pick.label, carrier: "twilio", carrier_sid: pick.sid, credential_ref: ref, agent_id: b.agent_id || null }, { source: "byo_twilio" });
+        let connected = false;
+        try { await temp.pointNumber("BYO", pick.sid, { voiceUrl: base + "/twilio/voice", statusUrl: base + "/twilio/status" }); connected = true; } catch (_) {}
+        await audit("phone_number.imported", "phone_number", row.id, null, { e164: row.e164, source: "byo_twilio" });
+        return send(res, 201, { number: row, connected });
+      }
       if (!id && m === "POST") {
         const b = await readBody(req);
-        const n = { e164: e164(b.e164), label: str(b.label, 80), carrier: "twilio", carrier_sid: str(b.carrier_sid, 64) || null, credential_ref: /^[A-Z][A-Z0-9_]{0,40}$/.test(b.credential_ref || "") ? b.credential_ref : "TWILIO",
+        const n = { e164: e164(b.e164), label: str(b.label, 80), carrier: "twilio", carrier_sid: str(b.carrier_sid, 64) || null,
+          // School admins can't point a number at other credentials; platform admins can pick a Key Vault name.
+          credential_ref: ctx.isSuper && /^[A-Z][A-Z0-9_]{0,40}$/.test(b.credential_ref || "") && !/^S_/.test(b.credential_ref) ? b.credential_ref : "TWILIO",
           audio_path: b.audio_path === "sip_openai" ? "sip_openai" : "relay", agent_id: b.agent_id || null };
         if (!E164.test(n.e164)) throw bad(400, "Enter the number in international format, like +15551234567.");
         await checkRefs(sid, { agent_id: n.agent_id });
@@ -431,6 +535,20 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
         if (b.audio_path !== undefined) p.audio_path = b.audio_path === "sip_openai" ? "sip_openai" : "relay";
         const row = await tel.numbers.update(sid, id, p);
         await audit("phone_number.updated", "phone_number", id, { agent_id: cur.agent_id, status: cur.status, label: cur.label }, p);
+        return send(res, 200, { number: row });
+      }
+      if (more === "verify-caller-id" && m === "POST") {
+        if (!cur.caller_id_e164) throw bad(400, "This number has no existing number to verify.");
+        await warm();
+        if (!twilio.configured("TWILIO")) throw bad(503, "Twilio is not connected on this server yet.");
+        const r = await twilio.verifyCallerId("TWILIO", { e164: cur.caller_id_e164, label: sch.name, statusUrl: base + "/twilio/caller-id?school=" + sid + "&number=" + id + "&sig=" + sign(sid + ":" + id + ":cid") });
+        await tel.numbers.update(sid, id, { caller_id_status: "pending" });
+        return send(res, 200, { validationCode: r.validationCode });
+      }
+      if (more === "caller-id-status" && m === "POST") {
+        await warm();
+        const ok = cur.caller_id_e164 && twilio.configured("TWILIO") && await twilio.isCallerIdVerified("TWILIO", cur.caller_id_e164);
+        const row = await tel.numbers.update(sid, id, { caller_id_status: ok ? "verified" : cur.caller_id_status === "verified" ? "none" : cur.caller_id_status });
         return send(res, 200, { number: row });
       }
       if (!more && m === "DELETE") { await tel.numbers.remove(sid, id); await audit("phone_number.removed", "phone_number", id, { e164: cur.e164 }, null); return send(res, 200, { ok: true }); }
@@ -520,7 +638,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     return send(res, 405, { error: "method_not_allowed" });
   }
 
-  return { tel, handle, handleUpgrade, school, tick, startWorker, stopWorker, placeCall, finalize, settleContact, afterDial, startCall, sign, live, carriers };
+  return { tel, publicCall, warm, campaignInput, checkRefs, handle, handleUpgrade, school, tick, startWorker, stopWorker, placeCall, finalize, settleContact, afterDial, startCall, sign, live, carriers };
 }
 
 module.exports = { createTelephony, rates };

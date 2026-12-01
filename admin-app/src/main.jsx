@@ -19,6 +19,7 @@ import Knowledge from "@/pages/Knowledge";
 import PhoneNumbers from "@/pages/PhoneNumbers";
 import Calls from "@/pages/Calls";
 import Campaigns, { CampaignDetail } from "@/pages/Campaigns";
+import Integrations, { ApiReference } from "@/pages/Integrations";
 
 function Home() {
   const { me } = useSession();
@@ -57,6 +58,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="calls" element={<SchoolOnly><Calls /></SchoolOnly>} />
             <Route path="campaigns" element={<SchoolOnly><Campaigns /></SchoolOnly>} />
             <Route path="campaigns/:id" element={<SchoolOnly><CampaignDetail /></SchoolOnly>} />
+            <Route path="crm-api" element={<SchoolOnly><Integrations /></SchoolOnly>} />
+            <Route path="crm-api/:tab" element={<SchoolOnly><Integrations /></SchoolOnly>} />
+            <Route path="api-docs" element={<SchoolOnly><ApiReference /></SchoolOnly>} />
             <Route path=":section" element={<SchoolOnly><Upcoming /></SchoolOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

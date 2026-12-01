@@ -240,6 +240,7 @@ function createService(overrides = {}) {
   async function close() {
     clearInterval(heartbeat);
     if (platform.telephony) platform.telephony.stopWorker();
+    if (platform.webhooks) platform.webhooks.stop();
     if (purgeTimer) clearInterval(purgeTimer);
     const ending = [...sessions];
     for (const s of ending) s.end("server_shutdown");
@@ -278,6 +279,8 @@ function main() {
   svc.server.listen(env.port, env.host, () => log.info("listening", { host: env.host, port: env.port, path: env.wsPath }));
   // Outbound campaigns: background worker on the database job queue (CAMPAIGN_WORKER=0 turns it off).
   if (svc.platform.telephony && process.env.CAMPAIGN_WORKER !== "0") svc.platform.telephony.startWorker(Number(process.env.CAMPAIGN_WORKER_MS) || 15000);
+  // Signed webhook deliveries with retries (same switch as the campaign worker).
+  if (svc.platform.webhooks && process.env.CAMPAIGN_WORKER !== "0") svc.platform.webhooks.start(Number(process.env.WEBHOOK_WORKER_MS) || 5000);
   voices.list({ apiBase: env.xaiApiBase, apiKey: env.xaiKey }).then((c) => {
     const s = config.globalSettings();
     if (c.ids) log.info("voices_loaded", { count: c.ids.length, configured: s.voice, available: c.ids.includes(s.voice) });

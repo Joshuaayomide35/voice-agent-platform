@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MoreHorizontal, Plus, PhoneOutgoing, Copy, Check, Phone } from "lucide-react";
+import { MoreHorizontal, Plus, PhoneOutgoing, Copy, Check, Phone, RefreshCw } from "lucide-react";
 import { get, post, patch, del, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { isE164 } from "@/lib/phone";
@@ -47,7 +47,7 @@ export default function PhoneNumbers() {
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead>Number</TableHead><TableHead>Label</TableHead><TableHead>Carrier</TableHead><TableHead>Assigned agent</TableHead>
+            <TableHead>Number</TableHead><TableHead>Label</TableHead><TableHead>Source</TableHead><TableHead>Assigned agent</TableHead>
             <TableHead>Audio</TableHead><TableHead>Status</TableHead><TableHead>Added</TableHead><TableHead className="w-10" />
           </TableRow>
         </TableHeader>
@@ -61,7 +61,7 @@ export default function PhoneNumbers() {
                 </span>
               </TableCell>
               <TableCell className="text-zinc-700">{n.label || <span className="text-zinc-400">—</span>}</TableCell>
-              <TableCell><Tag>Twilio</Tag></TableCell>
+              <TableCell><Tag>{SOURCE_LABEL[n.source] || "Twilio"}</Tag>{n.forward_from && <div className="num mt-0.5 text-xs text-zinc-500">from {n.forward_from}</div>}</TableCell>
               <TableCell className="text-zinc-700">{n.agent_name || <span className="text-zinc-400">Not assigned</span>}</TableCell>
               <TableCell className="text-zinc-600">{n.audio_path === "sip_openai" ? "SIP direct (OpenAI)" : "Media relay"}</TableCell>
               <TableCell>{n.status === "active" ? (n.agent_id ? <Status tone="green">Active</Status> : <Status tone="amber">No agent</Status>) : <Status tone="neutral">Disabled</Status>}</TableCell>
@@ -109,38 +109,72 @@ export function Notice({ children }) {
   return <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{children}</p>;
 }
 
+const SOURCE_LABEL = { platform: "Twilio", forwarded: "Forwarded", byo_twilio: "Own Twilio", sip: "SIP trunk" };
+export { SOURCE_LABEL };
+
+// Add / edit a number. Three ways in, so schools aren't forced to buy a new number:
+//   buy      buy one, or assign one already in the platform's Twilio account
+//   forward  keep the school's number and forward it to a platform number (+ verify it as caller ID)
+//   import   the school's own Twilio account, or its SIP trunk
 function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
   const editing = state && state.number;
-  const [tab, setTab] = useState("twilio");
+  const [tab, setTab] = useState("buy");
+  const [buyMode, setBuyMode] = useState("assign");
+  const [importMode, setImportMode] = useState("twilio");
   const [form, setForm] = useState({});
   const [carrier, setCarrier] = useState(null);
+  const [search, setSearch] = useState({ country: "US", area_code: "", contains: "" });
+  const [available, setAvailable] = useState(null);
+  const [byo, setByo] = useState({ account_sid: "", auth_token: "", numbers: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [done, setDone] = useState(null);       // result to show after saving
+  const [code, setCode] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
     if (!state) return;
-    setError(null); setCopied(false);
+    setError(null); setDone(null); setCode(null); setAvailable(null); setByo({ account_sid: "", auth_token: "", numbers: null });
     const n = state.number;
-    setForm(n ? { e164: n.e164, label: n.label, agent_id: n.agent_id || NONE, audio_path: n.audio_path } : { e164: "", label: "", agent_id: NONE, audio_path: "relay", connect: true, carrier_sid: "" });
-    setTab(n ? "manual" : "twilio");
+    setForm(n ? { label: n.label, agent_id: n.agent_id || NONE, audio_path: n.audio_path } : { e164: "", label: "", agent_id: NONE, audio_path: "relay", carrier_sid: "", forward_from: "", sip_uri: "", confirm: false });
+    setTab("buy"); setBuyMode("assign"); setImportMode("twilio");
     if (!n) { setCarrier(null); get(`${P}/phone-numbers/carrier`).then(setCarrier).catch(() => setCarrier({ numbers: [], configured: false })); }
   }, [state]); // eslint-disable-line
 
   const taken = new Set(((data && data.numbers) || []).map((n) => n.e164));
-  async function save(e) {
-    e.preventDefault();
-    setBusy(true); setError(null);
-    const body = { label: form.label, agent_id: form.agent_id === NONE ? null : form.agent_id, audio_path: form.audio_path };
-    try {
-      if (editing) await patch(`${P}/phone-numbers/${editing.id}`, body);
-      else await post(`${P}/phone-numbers`, { ...body, e164: form.e164, carrier_sid: form.carrier_sid || undefined, connect: form.connect });
-      onSaved();
-    } catch (err) { setError(err); } finally { setBusy(false); }
-  }
+  const free = carrier ? carrier.numbers.filter((n) => !taken.has(n.e164)) : [];
+  const common = { label: form.label, agent_id: form.agent_id === NONE ? null : form.agent_id, audio_path: form.audio_path };
+  async function run(fn) { setBusy(true); setError(null); try { await fn(); } catch (err) { setError(err); } finally { setBusy(false); } }
 
-  const common = (
+  const save = (e) => { e.preventDefault(); return run(async () => {
+    if (editing) { await patch(`${P}/phone-numbers/${editing.id}`, common); return onSaved(); }
+    if (tab === "buy" && buyMode === "assign") { await post(`${P}/phone-numbers`, { ...common, e164: form.e164, carrier_sid: form.carrier_sid || undefined, connect: true }); return onSaved(); }
+    if (tab === "buy") { await post(`${P}/phone-numbers/buy`, { ...common, e164: form.e164, confirm: form.confirm }); return onSaved(); }
+    if (tab === "forward") { const r = await post(`${P}/phone-numbers/forward`, { ...common, forward_from: form.forward_from, e164: form.e164, carrier_sid: form.carrier_sid }); setDone({ kind: "forward", number: r.number }); return; }
+    if (importMode === "sip") { const r = await post(`${P}/phone-numbers/import`, { ...common, kind: "sip", e164: form.e164, sip_uri: form.sip_uri }); setDone({ kind: "sip", number: r.number, inboundUrl: r.inboundUrl }); return; }
+    await post(`${P}/phone-numbers/import`, { ...common, kind: "twilio", account_sid: byo.account_sid, auth_token: byo.auth_token, number_sid: form.carrier_sid });
+    return onSaved();
+  }); };
+
+  const canSave = editing ? true
+    : tab === "buy" ? (buyMode === "assign" ? isE164(form.e164) : isE164(form.e164) && form.confirm)
+    : tab === "forward" ? isE164(form.forward_from) && isE164(form.e164)
+    : importMode === "sip" ? isE164(form.e164) && /^sips?:/.test(form.sip_uri || "") : !!form.carrier_sid;
+
+  const PickList = ({ items, empty, name }) => (
+    items.length ? (
+      <div className="max-h-56 divide-y divide-zinc-200 overflow-y-auto rounded-md border border-zinc-200" role="radiogroup" aria-label={name}>
+        {items.map((n) => (
+          <label key={n.sid || n.e164} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-zinc-50 has-[:checked]:bg-zinc-50">
+            <input type="radio" name={name} checked={form.e164 === n.e164} onChange={() => setForm((f) => ({ ...f, carrier_sid: n.sid || "", e164: n.e164, label: f.label || n.label || "" }))} className="accent-zinc-900" />
+            <span className="num text-sm">{n.e164}</span><span className="truncate text-xs text-zinc-500">{n.locality || n.label}</span>
+          </label>
+        ))}
+      </div>
+    ) : <p className="rounded-md border border-dashed border-zinc-200 px-3 py-4 text-center text-sm text-zinc-500">{empty}</p>
+  );
+
+  const fields = (
     <>
       <div className="space-y-1.5">
         <Label htmlFor="pn-label">Label</Label>
@@ -150,86 +184,137 @@ function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
         <Label>Agent that answers</Label>
         <Select value={form.agent_id || NONE} onValueChange={(v) => set("agent_id", v)}>
           <SelectTrigger aria-label="Agent that answers"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>Not assigned</SelectItem>
-            {agents.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-          </SelectContent>
+          <SelectContent><SelectItem value={NONE}>Not assigned</SelectItem>{agents.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent>
         </Select>
-        <p className="text-xs text-zinc-500">Its greeting, voice, knowledge, working hours and transfers are used on calls to this number.</p>
       </div>
-      <div className="space-y-1.5">
-        <Label>Audio path</Label>
-        <Select value={form.audio_path || "relay"} onValueChange={(v) => set("audio_path", v)}>
-          <SelectTrigger aria-label="Audio path"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="relay">Media relay (Grok or OpenAI, with fallback)</SelectItem>
-            <SelectItem value="sip_openai">SIP direct to OpenAI</SelectItem>
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-zinc-500">Media relay works with both providers. SIP direct sends audio straight to OpenAI; tools and transcripts still come through the platform.</p>
-      </div>
+      {(editing ? editing.source !== "sip" : !(tab === "import" && importMode === "sip")) && (
+        <div className="space-y-1.5">
+          <Label>Audio path</Label>
+          <Select value={form.audio_path || "relay"} onValueChange={(v) => set("audio_path", v)}>
+            <SelectTrigger aria-label="Audio path"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="relay">Media relay (Grok or OpenAI, with fallback)</SelectItem><SelectItem value="sip_openai">SIP direct to OpenAI</SelectItem></SelectContent>
+          </Select>
+        </div>
+      )}
     </>
+  );
+
+  async function verifyCallerId(n) { await run(async () => { const r = await post(`${P}/phone-numbers/${n.id}/verify-caller-id`); setCode(r.validationCode); }); }
+  async function checkCallerId(n) { await run(async () => { const r = await post(`${P}/phone-numbers/${n.id}/caller-id-status`); setDone((d) => d ? { ...d, number: r.number } : d); if (editing) editing.caller_id_status = r.number.caller_id_status; }); }
+  const CallerId = ({ n }) => (
+    <section className="space-y-2 rounded-md border border-zinc-200 px-3 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <div><div className="text-sm font-medium">Show <span className="num">{n.caller_id_e164}</span> on outbound calls</div><p className="text-xs text-zinc-500">Twilio calls that number once and asks for a 6-digit code.</p></div>
+        {n.caller_id_status === "verified" ? <Status tone="green">Verified</Status> : n.caller_id_status === "pending" ? <Status tone="amber">Waiting for code</Status> : <Status tone="neutral">Not verified</Status>}
+      </div>
+      {code && <div className="flex items-center gap-3 rounded-md bg-zinc-50 px-3 py-2"><span className="text-sm text-zinc-600">Enter this code when Twilio calls:</span><span className="num text-xl font-semibold tracking-widest">{code}</span></div>}
+      <div className="flex gap-2">
+        {n.caller_id_status !== "verified" && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => verifyCallerId(n)}>Verify as caller ID</Button>}
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => checkCallerId(n)}><RefreshCw />Check status</Button>
+      </div>
+    </section>
   );
 
   return (
     <Sheet open={!!state} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="sm:max-w-[480px]">
+      <SheetContent className="sm:max-w-[520px]">
         <form onSubmit={save} className="flex h-full flex-col">
           <SheetHeader>
             <SheetTitle>{editing ? <span className="num">{editing.e164}</span> : "Add phone number"}</SheetTitle>
-            <SheetDescription>{editing ? "Change the label, the agent that answers, or the audio path." : "Use a number from your Twilio account. We point its voice webhook here for you."}</SheetDescription>
+            <SheetDescription>{editing ? <span>{SOURCE_LABEL[editing.source] || "Twilio"}{editing.forward_from ? <> · forwarded from <span className="num">{editing.forward_from}</span></> : null}{editing.sip_uri ? <> · <span className="num">{editing.sip_uri}</span></> : null}</span> : "Buy a number, keep your existing one by forwarding it, or bring your own."}</SheetDescription>
           </SheetHeader>
           <SheetBody className="space-y-4">
-            {!editing && (
-              <Tabs value={tab} onValueChange={setTab}>
-                <TabsList><TabsTrigger value="twilio">From Twilio</TabsTrigger><TabsTrigger value="manual">Enter manually</TabsTrigger></TabsList>
-                <TabsContent value="twilio" className="space-y-2">
-                  {!carrier && <p className="text-sm text-zinc-500">Loading your Twilio numbers…</p>}
-                  {carrier && !carrier.configured && <p className="text-sm text-zinc-500">Twilio is not connected yet, so the list is empty. Enter the number manually; it starts working once Twilio is set up.</p>}
-                  {carrier && carrier.configured && !carrier.numbers.length && <p className="text-sm text-zinc-500">No numbers in this Twilio account.</p>}
-                  {carrier && carrier.numbers.length > 0 && (
-                    <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200" role="radiogroup" aria-label="Twilio number">
-                      {carrier.numbers.map((n) => (
-                        <label key={n.sid} className={"flex items-center gap-3 px-3 py-2 " + (taken.has(n.e164) ? "opacity-50" : "cursor-pointer hover:bg-zinc-50 has-[:checked]:bg-zinc-50")}>
-                          <input type="radio" name="tw" disabled={taken.has(n.e164)} checked={form.carrier_sid === n.sid} onChange={() => setForm((f) => ({ ...f, carrier_sid: n.sid, e164: n.e164, label: f.label || n.label }))} className="accent-zinc-900" />
-                          <span className="num text-sm">{n.e164}</span>
-                          <span className="truncate text-xs text-zinc-500">{taken.has(n.e164) ? "Already added" : n.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </TabsContent>
-                <TabsContent value="manual" className="space-y-1.5">
-                  <Label htmlFor="pn-e164">Phone number</Label>
-                  <Input id="pn-e164" className="num" placeholder="+15551234567" value={form.e164 || ""} onChange={(e) => setForm((f) => ({ ...f, e164: e.target.value, carrier_sid: "" }))} />
-                  <p className="text-xs text-zinc-500">International format. In Twilio, set the number's voice webhook (POST) to the address below.</p>
-                </TabsContent>
-              </Tabs>
-            )}
-            {common}
-            {!editing && data && (
-              <div className="space-y-1.5">
-                <Label>Voice webhook</Label>
-                <div className="flex items-center gap-2">
-                  <code className="num flex-1 truncate rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs">{data.webhookUrl}</code>
-                  <Button type="button" variant="outline" size="icon" aria-label="Copy webhook address" onClick={() => { navigator.clipboard && navigator.clipboard.writeText(data.webhookUrl); setCopied(true); }}>{copied ? <Check /> : <Copy />}</Button>
-                </div>
-                {form.carrier_sid && (
-                  <label className="flex items-center justify-between gap-3 pt-1 text-sm">
-                    <span>Point this Twilio number here automatically</span>
-                    <Switch checked={form.connect !== false} onCheckedChange={(v) => set("connect", v)} aria-label="Point the number here" />
-                  </label>
-                )}
+            {done ? (
+              <div className="space-y-4">
+                {done.kind === "forward" && <>
+                  <p className="text-sm text-zinc-700">Set call forwarding on <span className="num font-medium">{done.number.forward_from}</span> to <span className="num font-medium">{done.number.e164}</span> (with your phone company or phone system). Calls then reach your agent.</p>
+                  <CallerId n={done.number} />
+                </>}
+                {done.kind === "sip" && <>
+                  <p className="text-sm text-zinc-700">Point your SIP trunk's inbound calls for <span className="num">{done.number.e164}</span> to the platform's Twilio SIP domain, with this voice URL:</p>
+                  <div className="flex items-center gap-2"><code className="num flex-1 truncate rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs">{done.inboundUrl}</code><Button type="button" variant="outline" size="icon" aria-label="Copy" onClick={() => navigator.clipboard && navigator.clipboard.writeText(done.inboundUrl)}><Copy /></Button></div>
+                  <p className="text-xs text-zinc-500">Outbound calls from this number go out through <span className="num">{done.number.sip_uri}</span>.</p>
+                </>}
+                <Problems error={error} />
               </div>
+            ) : editing ? (
+              <>{fields}{editing.source === "forwarded" && <CallerId n={editing} />}<Problems error={error} /></>
+            ) : (
+              <>
+                <Tabs value={tab} onValueChange={(v) => { setTab(v); setForm((f) => ({ ...f, e164: "", carrier_sid: "" })); setError(null); }}>
+                  <TabsList className="w-full"><TabsTrigger value="buy" className="flex-1">Buy / Assign</TabsTrigger><TabsTrigger value="forward" className="flex-1">Forward existing</TabsTrigger><TabsTrigger value="import" className="flex-1">Import own</TabsTrigger></TabsList>
+
+                  <TabsContent value="buy" className="space-y-3">
+                    <Seg value={buyMode} onChange={(v) => { setBuyMode(v); setForm((f) => ({ ...f, e164: "", carrier_sid: "" })); }} options={[["assign", "From our account"], ["new", "Buy a new number"]]} label="How" />
+                    {buyMode === "assign" ? (
+                      !carrier ? <p className="text-sm text-zinc-500">Loading the platform's numbers…</p>
+                        : !carrier.configured ? <p className="text-sm text-zinc-500">Twilio is not connected on this server yet. Use Forward or Import, or try again once it is.</p>
+                          : <PickList items={free} empty="Every number in the platform's account is already assigned. Buy a new one." name="Platform number" />
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="flex gap-2">
+                          <select aria-label="Country" className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm" value={search.country} onChange={(e) => setSearch({ ...search, country: e.target.value })}>
+                            {["US", "CA", "GB", "AU", "IE"].map((c) => <option key={c}>{c}</option>)}
+                          </select>
+                          <Input aria-label="Area code" className="num w-28" placeholder="Area code" value={search.area_code} onChange={(e) => setSearch({ ...search, area_code: e.target.value })} />
+                          <Input aria-label="Contains" className="num flex-1" placeholder="Contains (optional)" value={search.contains} onChange={(e) => setSearch({ ...search, contains: e.target.value })} />
+                          <Button type="button" variant="outline" disabled={busy} onClick={() => run(async () => { const qs = new URLSearchParams(search); const r = await get(`${P}/phone-numbers/available?${qs}`); setAvailable(r); })}>Search</Button>
+                        </div>
+                        {available && (!available.configured ? <p className="text-sm text-zinc-500">Twilio is not connected on this server yet.</p> : <PickList items={available.numbers} empty="No numbers found. Try another area code." name="Number to buy" />)}
+                        {form.e164 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-zinc-900" checked={!!form.confirm} onChange={(e) => set("confirm", e.target.checked)} /><span>Buy <span className="num">{form.e164}</span>. It is billed monthly to the platform's Twilio account.</span></label>}
+                      </div>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="forward" className="space-y-3">
+                    <p className="text-sm text-zinc-500">Keep the number people already call. You forward it to a platform number, and the agent answers. Then verify it, so outbound calls show your number too.</p>
+                    <div className="space-y-1.5"><Label htmlFor="pn-fwd">Your existing number</Label><Input id="pn-fwd" className="num" placeholder="+15551234567" value={form.forward_from || ""} onChange={(e) => set("forward_from", e.target.value)} /></div>
+                    <div className="space-y-1.5"><Label>Forward it to</Label>
+                      {!carrier ? <p className="text-sm text-zinc-500">Loading…</p> : carrier.configured ? <PickList items={free} empty="No free platform numbers. Buy one first." name="Forward to" />
+                        : <Input aria-label="Platform number" className="num" placeholder="+15559876543 (platform number)" value={form.e164 || ""} onChange={(e) => set("e164", e.target.value)} />}
+                    </div>
+                  </TabsContent>
+
+                  <TabsContent value="import" className="space-y-3">
+                    <Seg value={importMode} onChange={(v) => { setImportMode(v); setForm((f) => ({ ...f, e164: "", carrier_sid: "" })); }} options={[["twilio", "Your Twilio account"], ["sip", "SIP trunk"]]} label="Import from" />
+                    {importMode === "twilio" ? (
+                      <div className="space-y-3">
+                        <div className="space-y-1.5"><Label htmlFor="byo-sid">Account SID</Label><Input id="byo-sid" className="num" placeholder="AC…" value={byo.account_sid} onChange={(e) => setByo({ ...byo, account_sid: e.target.value.trim(), numbers: null })} /></div>
+                        <div className="space-y-1.5"><Label htmlFor="byo-tok">Auth token</Label><Input id="byo-tok" type="password" autoComplete="off" value={byo.auth_token} onChange={(e) => setByo({ ...byo, auth_token: e.target.value.trim(), numbers: null })} />
+                          <p className="text-xs text-zinc-500">Stored encrypted for this school only. Calls and minutes are billed to your Twilio account.</p></div>
+                        {!byo.numbers ? <Button type="button" variant="outline" disabled={busy || !byo.account_sid || !byo.auth_token} onClick={() => run(async () => { const r = await post(`${P}/phone-numbers/import`, { kind: "twilio", account_sid: byo.account_sid, auth_token: byo.auth_token }); setByo((b) => ({ ...b, numbers: r.numbers })); })}>Find my numbers</Button>
+                          : <PickList items={byo.numbers.filter((n) => !taken.has(n.e164))} empty="No numbers in this Twilio account." name="Your number" />}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="space-y-1.5"><Label htmlFor="sip-num">Phone number</Label><Input id="sip-num" className="num" placeholder="+15551234567" value={form.e164 || ""} onChange={(e) => set("e164", e.target.value)} /></div>
+                        <div className="space-y-1.5"><Label htmlFor="sip-uri">SIP trunk URI</Label><Input id="sip-uri" className="num" placeholder="sip:pbx.example.com:5061" value={form.sip_uri || ""} onChange={(e) => set("sip_uri", e.target.value)} />
+                          <p className="text-xs text-zinc-500">Where outbound calls are sent. After saving you get the address to send inbound calls to.</p></div>
+                      </div>
+                    )}
+                  </TabsContent>
+                </Tabs>
+                {fields}
+                <Problems error={error} />
+              </>
             )}
-            <Problems error={error} />
           </SheetBody>
           <SheetFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || (!editing && !isE164(form.e164))}>{busy ? "Saving…" : editing ? "Save" : "Add number"}</Button>
+            {done ? <Button type="button" onClick={onSaved}>Done</Button> : <>
+              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+              <Button type="submit" disabled={busy || !canSave}>{busy ? "Saving…" : editing ? "Save" : tab === "buy" && buyMode === "new" ? "Buy number" : tab === "import" ? "Import number" : "Add number"}</Button>
+            </>}
           </SheetFooter>
         </form>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function Seg({ value, onChange, options, label }) {
+  return (
+    <div className="inline-flex h-8 rounded-md border border-zinc-200 p-0.5" role="radiogroup" aria-label={label}>
+      {options.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)} className={"rounded px-3 text-xs " + (value === v ? "bg-zinc-900 text-white" : "text-zinc-600 hover:text-zinc-900")}>{l}</button>)}
+    </div>
   );
 }

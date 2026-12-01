@@ -16,6 +16,7 @@ const log = require("../../log");
 const { applyAgent, hoursBlock } = require("../runtime");
 const { ulawToPcm24k, pcm24kToUlaw } = require("./audio");
 const { fillSchool } = require("./routing");
+const crmTools = require("../crm/tools");
 
 const MAX_TOOL_OUTPUT = 12000;
 const PCM_BYTES_PER_SEC = 24000 * 2;
@@ -60,7 +61,16 @@ class PhoneCall {
     this.playUntil = 0;
     this.streamSid = opts.streamSid || null;
     this.writes = Promise.resolve();
+    this.userTurns = 0; this.lastUser = "";
+    this.pendingWrites = new Map();
   }
+
+  // Public shape of the call for webhooks.
+  eventCall(extra = {}) {
+    const c = this.call;
+    return { id: c.id, direction: c.direction, from: c.from_number, to: c.to_number, agent_id: this.agent.id, agent_name: this.agent.name, campaign_id: c.campaign_id || null, ...extra };
+  }
+  emit(event, data) { if (this.d.events) this.d.events.emit(this.call.school_id, event, data, { crmSchoolId: this.school.crm_school_id }); }
 
   // ---------- setup ----------
   async start(handoff) {
@@ -69,11 +79,19 @@ class PhoneCall {
     const kb = await this.d.runtime.kbFor(this.agent.school_id, this.agent.id).catch(() => null);
     this.kb = kb && kb.docs().length ? kb : this.d.kbFallback || kb;
     this.transfers = await this.transferTargets();
+    // CRM (Phase 4): only with the school's CRM actions feature, a saved CRM
+    // connection, and at least one CRM permission on the agent.
+    const t = this.agent.tools || {};
+    this.crm = null;
+    if (this.d.crm && this.school.features && this.school.features.crm_actions && (t.lookup || t.book || t.update)) {
+      this.crm = await this.d.crm.adapterFor(this.school.id).catch((e) => { log.warn("phone_crm_unavailable", { cid: this.id, code: e.status || e.name }); return null; });
+    }
+    if (this.crm && t.lookup && !handoff && this.caller === undefined && this.call.direction === "inbound" && this.call.from_number) await this.lookupCaller();
     const vars = { school_name: this.school.name, name: this.contact ? this.contact.name : "", ...(this.contact ? this.contact.variables : {}) };
     this.vars = vars;
     const transcript = handoff ? await this.transcriptText() : "";
     this.instructions = fill(fillSchool(this.agent.instructions, this.school), vars) + hoursBlock(this.agent, this.school) +
-      phoneBlock({ mode: this.mode, call: this.call, transfers: this.transfers, agent: this.agent, contact: this.contact, handoff, transcript });
+      phoneBlock({ mode: this.mode, call: this.call, transfers: this.transfers, agent: this.agent, contact: this.contact, handoff, transcript }) + this.crmBlock();
     this.handoff = handoff || null;
     if (this.o.transport === "sip") return this.startSip();
     return this.connectProvider();
@@ -91,6 +109,36 @@ class PhoneCall {
     return { agents, human: this.mode === "after_hours" || this.mode === "missed_transfer" ? "" : this.agent.transfer_number || "" };
   }
 
+  // Inbound caller ID: find the caller in the CRM before the greeting.
+  async lookupCaller() {
+    this.caller = null;
+    const t0 = Date.now();
+    try {
+      const r = await Promise.race([this.crm.find({ phone: this.call.from_number }), new Promise((res) => setTimeout(() => res({ timeout: true }), 2500))]);
+      if (r && r.timeout) { this.action("crm", "caller_lookup", { phone: this.call.from_number }, { error: "timed out" }, false); return; }
+      const m = r && r.matches && r.matches[0];
+      this.action("crm", "caller_lookup", { phone: this.call.from_number }, m ? { found: true, id: m.id, name: m.name, type: m.type, ms: Date.now() - t0 } : { found: false });
+      if (m) {
+        this.caller = m;
+        if (m.name) this.queue(() => this.d.tel.calls.update(this.call.school_id, this.call.id, { caller_name: String(m.name).slice(0, 120) }));
+      }
+    } catch (e) { this.action("crm", "caller_lookup", { phone: this.call.from_number }, { error: String(e.message).slice(0, 200) }, false); }
+  }
+
+  crmBlock() {
+    if (!this.crm) return "";
+    const L = ["", "## The school's CRM"];
+    const p = this.caller;
+    if (p) {
+      L.push("This caller is already in the CRM: " + (p.name || "unknown name") + " (" + (p.type || "student") + ", id " + p.id + ")" + (p.email ? ", email " + p.email : "") + ".");
+      const up = (p.upcoming_lessons || []).slice(0, 5);
+      if (up.length) L.push("Their upcoming lessons: " + up.map((l) => (l.lesson_type || "lesson") + " on " + l.start + (l.location ? " at " + l.location : "") + " (lesson id " + l.lesson_id + ")").join("; ") + ".");
+      L.push("Greet them by their first name. Use their id with the CRM tools; don't ask for details you already have.");
+    }
+    L.push("Before any booking or change: read the details back and get a clear yes. Call the tool with confirmed false first; it gives you the exact words to read back. Only after the caller says yes, call it again with the same details and confirmed true.");
+    return L.join("\n");
+  }
+
   tools() {
     const list = [];
     const search = (this.d.config.tools ? this.d.config.tools() : []).find((x) => x.name === "search_site");
@@ -103,6 +151,7 @@ class PhoneCall {
       parameters: { type: "object", properties: { reason: { type: "string" } }, required: [] } });
     if (t.take_message) list.push({ type: "function", name: "take_message", description: "Save a message for the school team.",
       parameters: { type: "object", properties: { caller_name: { type: "string" }, callback_number: { type: "string" }, message: { type: "string" }, best_time: { type: "string" }, wants_callback: { type: "boolean" } }, required: ["message"] } });
+    if (this.crm) list.push(...crmTools.definitions(t));
     if (t.lookup) for (const w of this.agent.webhooks || []) {
       const props = {}; const req = [];
       for (const p of w.params || []) { props[p.name] = { type: "string", description: p.description || "" }; if (p.required) req.push(p.name); }
@@ -133,7 +182,9 @@ class PhoneCall {
     if (this.mode === "after_hours") return "Say the after-hours message from your instructions, then offer to take a message.";
     if (this.mode === "missed_transfer") return "Say sorry, nobody could pick up right now, and offer to take a message so someone calls them back.";
     const g = fill(fillSchool(this.agent.greeting, this.school), this.vars);
-    return g ? `Start the call now by saying this opening line naturally, then wait: "${g}"` : "Greet the caller briefly and ask how you can help.";
+    const first = this.caller && this.caller.name ? String(this.caller.name).trim().split(/\s+/)[0] : "";
+    const who = first ? ` The caller is ${this.caller.name}, a known ${this.caller.type || "student"}: greet them by name, for example "Hi ${first}!"` : "";
+    return (g ? `Start the call now by saying this opening line naturally, then wait: "${g}"` : "Greet the caller briefly and ask how you can help.") + who;
   }
 
   async connectProvider() {
@@ -149,8 +200,11 @@ class PhoneCall {
     if (!up) throw new Error("all voice providers unavailable");
     if (this.state === "ended") { try { up.close(); } catch (_) {} return; }
     this.attach(up);
+    const first = !this.started;
+    this.started = true;
     await this.d.tel.calls.update(this.call.school_id, this.call.id, { provider: this.provider, status: "in_progress", answered_at: this.call.answered_at || new Date().toISOString(), agent_id: this.agent.id, agent_name: this.agent.name });
     this.call.answered_at = this.call.answered_at || new Date().toISOString();
+    if (first && this.mode !== "missed_transfer") this.emit("call.started", { call: this.eventCall({ status: "in_progress", started_at: this.call.answered_at, caller: this.caller ? { id: this.caller.id, name: this.caller.name, type: this.caller.type } : null }) });
   }
 
   async openProvider(p, voiceIds) {
@@ -237,6 +291,7 @@ class PhoneCall {
 
   msg(role, content) {
     const c = this.call;
+    if (role === "user") { this.userTurns++; this.lastUser = content; }
     this.queue(() => this.d.tel.calls.addMessage(c.school_id, c.id, { role, content, agent_name: role === "agent" ? this.agent.name : null }));
   }
   action(kind, name, input, output, ok = true) {
@@ -284,6 +339,7 @@ class PhoneCall {
         this.action("message", "take_message", out, { saved: true });
         const c = this.call;
         this.queue(() => this.d.tel.calls.update(c.school_id, c.id, { callback_requested: out.wants_callback || this.mode === "missed_transfer", needs_attention: true }));
+        this.emit("message.taken", { call_id: c.id, caller: this.caller ? { id: this.caller.id, name: this.caller.name } : null, message: out });
         return this.toolOut(callId, { ok: true, note: "Message saved for the team." });
       }
       if (name === "transfer_to_agent") {
@@ -298,6 +354,7 @@ class PhoneCall {
         this.send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: "{\"ok\":true,\"note\":\"Connecting now.\"}" } });
         return this.transferHuman(String(args.reason || "").slice(0, 300));
       }
+      if (crmTools.isCrmTool(name)) return this.toolOut(callId, await this.crmTool(name, args));
       const hook = (this.agent.webhooks || []).find((w) => w.name === name);
       if (hook) return this.toolOut(callId, await this.callWebhook(hook, args));
       return this.toolOut(callId, { error: "tool not available" });
@@ -305,6 +362,38 @@ class PhoneCall {
       log.warn("phone_tool_failed", { cid: this.id, tool: name, code: e && (e.code || e.name) });
       this.action("tool", name, args, { error: String(e && e.message).slice(0, 200) }, false);
       return this.toolOut(callId, { error: "That did not work. Apologize and offer to take a message." });
+    }
+  }
+
+  // CRM tool with the read-back guardrail for writes. Every call is logged.
+  async crmTool(name, args) {
+    const input = { ...args }; delete input.confirmed;
+    if (crmTools.isWrite(name)) {
+      const key = crmTools.detailsKey(name, args);
+      const pending = this.pendingWrites.get(key);
+      if (args.confirmed !== true || !pending) {
+        const readback = crmTools.describe(name, args);
+        this.pendingWrites.set(key, { turns: this.userTurns, readback });
+        this.action("crm", name, input, { step: "read_back", readback });
+        return { status: "confirm_first", read_back: readback, next: "Read this back to the caller and ask for a clear yes. If they say yes, call " + name + " again with exactly the same details and confirmed: true. If anything changes, call it again with confirmed: false." };
+      }
+      // The yes must come from the caller AFTER the read-back. The transcript can
+      // arrive a moment after the tool call, so wait briefly for it.
+      for (let i = 0; i < 15 && this.userTurns <= pending.turns; i++) await new Promise((r) => setTimeout(r, 100));
+      if (this.userTurns <= pending.turns || !crmTools.saidYes(this.lastUser)) {
+        this.action("crm", name, input, { step: "blocked", reason: "no clear yes", heard: String(this.lastUser || "").slice(0, 200) }, false);
+        return { status: "not_confirmed", note: "The caller has not clearly said yes to: " + pending.readback + " Ask again and wait for a clear yes." };
+      }
+      this.pendingWrites.delete(key);
+    }
+    try {
+      const out = await crmTools.run(this.crm, name, input);
+      this.action("crm", name, input, out);
+      if (name === "book_lesson_or_class" && out && out.ok) this.emit("booking.created", { call_id: this.call.id, caller: this.caller ? { id: this.caller.id, name: this.caller.name } : null, lesson: out.lesson });
+      return out;
+    } catch (e) {
+      this.action("crm", name, input, { error: String(e.message).slice(0, 300) }, false);
+      return { error: e.message || "The CRM could not do that.", note: "Apologize, and offer another option or to take a message." };
     }
   }
 

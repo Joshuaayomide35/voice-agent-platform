@@ -13,7 +13,7 @@ export const STATUS_LABEL = { completed: "Ended", in_progress: "Live", transferr
 export const MOOD_TONE = { happy: "green", neutral: "neutral", frustrated: "red" };
 export const ACTION_LABEL = {
   tool: "Tool", webhook: "Lookup webhook", transfer_agent: "Agent transfer", transfer_human: "Transfer to person", message: "Message taken",
-  after_hours: "After hours", voicemail: "Voicemail",
+  after_hours: "After hours", voicemail: "Voicemail", crm: "CRM",
 };
 export const CONTACT_TONE = { pending: "neutral", calling: "green", retry: "amber", done: "green", failed: "red" };
 export const CONTACT_LABEL = { pending: "Waiting", calling: "Calling", retry: "Retry scheduled", done: "Done", failed: "Failed" };

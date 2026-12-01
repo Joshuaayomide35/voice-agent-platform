@@ -20,7 +20,9 @@ const log = require("./log");
 
 const DEFAULT_SECRETS = ["XAI_API_KEY", "OPENAI_API_KEY", "DATABASE_URL", "ADMIN_USER", "ADMIN_PASSWORD_HASH", "XAI_TOKEN_CODE",
   // Phase 3 telephony (a missing secret is skipped)
-  "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TELEPHONY_SECRET", "OPENAI_WEBHOOK_SECRET"];
+  "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TELEPHONY_SECRET", "OPENAI_WEBHOOK_SECRET",
+  // Phase 4: key for the encrypted secret store (CRM tokens, webhook secrets)
+  "PLATFORM_ENCRYPTION_KEY"];
 const SCOPE = "https://vault.azure.net";
 const API = "7.4";
 
@@ -101,4 +103,17 @@ async function load(env = process.env, fetchFn = globalThis.fetch) {
   return { loaded, missing, enabled: true };
 }
 
-module.exports = { load, secretMap, DEFAULT_SECRETS };
+// One secret on demand (Phase 4 references like CORE_CRM_TOKEN that are not in
+// the start-up list). Returns null when the vault is off or has no such secret.
+let tokenCache = null;
+async function getSecret(envName, env = process.env, fetchFn = globalThis.fetch) {
+  const vaultUrl = String(env.AZURE_KEY_VAULT_URL || "").trim().replace(/\/$/, "");
+  if (!vaultUrl || !/^[A-Z][A-Z0-9_]{0,80}$/.test(envName)) return null;
+  if (!tokenCache || tokenCache.until < Date.now()) tokenCache = { ...(await getToken(env, fetchFn)), until: Date.now() + 20 * 60000 };
+  const r = await getJson(fetchFn, vaultUrl + "/secrets/" + envName.replace(/_/g, "-") + "?api-version=" + API, { headers: { Authorization: "Bearer " + tokenCache.token } }, "Key Vault");
+  if (r.status === 200 && typeof r.body.value === "string") return r.body.value;
+  if (r.status === 401 || r.status === 403) tokenCache = null;
+  return null;
+}
+
+module.exports = { load, getSecret, secretMap, DEFAULT_SECRETS };

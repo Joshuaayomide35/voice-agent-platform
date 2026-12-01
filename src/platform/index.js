@@ -9,6 +9,11 @@ const { contextFrom, access, requireSuper } = require("./tenancy");
 const { createStore, isUuid, FEATURES } = require("./store");
 const { createAgentsApi } = require("./agents-api");
 const { createTelephony } = require("./telephony");
+const { createSecrets } = require("./secrets");
+const { createCrm } = require("./crm");
+const { createWebhooks } = require("./webhooks");
+const { createIntegrations } = require("./integrations");
+const { openapi, postman } = require("./openapi");
 const { createRuntime } = require("./runtime");
 
 const SESSION_HOURS = 12;
@@ -249,7 +254,12 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env }) : null;
   const runtime = store ? createRuntime({ store }) : null;
   // Phase 3: phone numbers, calls, transfers and campaigns.
-  const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now }) : null;
+  // Phase 4: secrets by reference, CRM connector, signed webhooks.
+  const secrets = store ? createSecrets({ pool: store.pool, fetchImpl: telephonyDeps.fetchImpl }) : null;
+  const crm = store ? createCrm({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl, now: telephonyDeps.now }) : null;
+  const webhooks = store ? createWebhooks({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl, now: telephonyDeps.now }) : null;
+  const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now, crm, events: webhooks, secrets }) : null;
+  const integrations = store ? createIntegrations({ store, telephony, agentsApi, crm, webhooks, secrets, send, readBody }) : null;
 
   // ---------- routes ----------
   async function api(req, res, url, raw, ctx) {
@@ -380,6 +390,10 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
         const r = await agentsApi.school(req, res, sid, parts.slice(2), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af));
         if (r !== null) return r;
       }
+      if (sub === "integrations") {
+        const r = await integrations.school(req, res, sid, parts.slice(3), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af));
+        if (r !== null) return r;
+      }
       if (sub === "phone-numbers" || sub === "calls" || sub === "campaigns") {
         const r = await telephony.school(req, res, sid, parts.slice(2), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af), { send, readBody });
         if (r !== null) return r;
@@ -507,9 +521,19 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   // Carrier webhooks (/twilio/*, /openai/sip) come before the app routes.
   function handleAll(req, res) {
     if (telephony && telephony.handle(req, res)) return true;
+    if (integrations && integrations.handleV1(req, res)) return true;
+    const path = (req.url || "").split("?")[0];
+    if (req.method === "GET" && (path === "/platform/api/openapi.json" || path === "/platform/api/postman.json")) {
+      const base = (process.env.PLATFORM_API_URL || process.env.TELEPHONY_PUBLIC_URL || ((req.headers["x-forwarded-proto"] || "https").split(",")[0] + "://" + req.headers.host)).replace(/\/$/, "");
+      const doc = path.endsWith("openapi.json") ? openapi(base) : postman(base);
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*",
+        ...(path.endsWith("postman.json") ? { "Content-Disposition": "attachment; filename=\"platform-api.postman_collection.json\"" } : {}) });
+      res.end(JSON.stringify(doc, null, 2));
+      return true;
+    }
     return handle(req, res);
   }
-  return { handle: handleAll, enabled, store, runtime, agentsApi, telephony, purge: () => store && store.sessions.purge() };
+  return { handle: handleAll, enabled, store, runtime, agentsApi, telephony, webhooks, crm, secrets, integrations, purge: () => store && store.sessions.purge() };
 }
 
 module.exports = { createPlatform };

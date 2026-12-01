@@ -51,6 +51,8 @@ services:
         value: https://nicky-platform-preview.onrender.com
       - key: TELEPHONY_SECRET
         generateValue: true
+      - key: PLATFORM_ENCRYPTION_KEY   # Phase 4: encrypts CRM tokens / webhook secrets / own-Twilio details
+        generateValue: true
       - key: TWILIO_ACCOUNT_SID
         sync: false
       - key: TWILIO_AUTH_TOKEN

@@ -16,10 +16,12 @@ const twiml = (inner) => '<?xml version="1.0" encoding="UTF-8"?><Response>' + in
 // Twilio's <Say> voice for short system lines (after hours, voicemail).
 const SAY_VOICE = "Polly.Joanna-Neural";
 
-function createTwilio({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+function createTwilio({ env = process.env, fetchImpl = globalThis.fetch, lookup } = {}) {
+  // lookup(name): Key Vault / environment, or a school's own encrypted Twilio account (S_ names).
+  const read = (name) => (lookup ? lookup(name) : env[name]) || env[name] || "";
   function credentials(ref = "TWILIO") {
-    const accountSid = env[ref + "_ACCOUNT_SID"] || "";
-    const authToken = env[ref + "_AUTH_TOKEN"] || "";
+    const accountSid = read(ref + "_ACCOUNT_SID");
+    const authToken = read(ref + "_AUTH_TOKEN");
     return accountSid && authToken ? { accountSid, authToken } : null;
   }
 
@@ -99,6 +101,29 @@ function createTwilio({ env = process.env, fetchImpl = globalThis.fetch } = {}) 
     async listNumbers(ref) {
       const j = await api(ref, "GET", "/IncomingPhoneNumbers.json?PageSize=100");
       return (j.incoming_phone_numbers || []).map((n) => ({ sid: n.sid, e164: n.phone_number, label: n.friendly_name || "", voiceUrl: n.voice_url || "" }));
+    },
+    // Numbers for sale. country: ISO code (US, CA, GB...), areaCode: digits, contains: digits/letters.
+    async searchAvailable(ref, { country = "US", areaCode, contains } = {}) {
+      const qs = new URLSearchParams({ PageSize: "20", VoiceEnabled: "true" });
+      if (areaCode) qs.set("AreaCode", String(areaCode).replace(/\D/g, "").slice(0, 3));
+      if (contains) qs.set("Contains", String(contains).replace(/[^0-9A-Za-z*]/g, "").slice(0, 10));
+      const cc = /^[A-Z]{2}$/.test(country) ? country : "US";
+      const j = await api(ref, "GET", "/AvailablePhoneNumbers/" + cc + "/Local.json?" + qs);
+      return (j.available_phone_numbers || []).map((n) => ({ e164: n.phone_number, label: n.friendly_name || "", locality: [n.locality, n.region].filter(Boolean).join(", ") }));
+    },
+    async buyNumber(ref, { e164, voiceUrl, statusUrl, label }) {
+      const j = await api(ref, "POST", "/IncomingPhoneNumbers.json", { PhoneNumber: e164, FriendlyName: label || undefined, VoiceUrl: voiceUrl, VoiceMethod: "POST", StatusCallback: statusUrl, StatusCallbackMethod: "POST" });
+      return { sid: j.sid, e164: j.phone_number };
+    },
+    // Verify a number the school already owns, so outbound calls can show it.
+    // Twilio calls that number and the person types the returned code.
+    async verifyCallerId(ref, { e164, label, statusUrl }) {
+      const j = await api(ref, "POST", "/OutgoingCallerIds.json", { PhoneNumber: e164, FriendlyName: label || undefined, StatusCallback: statusUrl, StatusCallbackMethod: "POST" });
+      return { validationCode: j.validation_code, callSid: j.call_sid };
+    },
+    async isCallerIdVerified(ref, e164) {
+      const j = await api(ref, "GET", "/OutgoingCallerIds.json?PhoneNumber=" + encodeURIComponent(e164));
+      return (j.outgoing_caller_ids || []).some((x) => x.phone_number === e164);
     },
     async pointNumber(ref, numberSid, { voiceUrl, statusUrl }) {
       await api(ref, "POST", "/IncomingPhoneNumbers/" + encodeURIComponent(numberSid) + ".json", { VoiceUrl: voiceUrl, VoiceMethod: "POST", StatusCallback: statusUrl, StatusCallbackMethod: "POST" });
