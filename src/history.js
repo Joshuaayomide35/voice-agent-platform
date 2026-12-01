@@ -36,10 +36,9 @@ function createHistory({ connectionString, poolMax = 10, Pool }) {
   if (!connectionString) return null;
   Pool = Pool || require("pg").Pool;
   const pool = new Pool({
-    connectionString,
+    ...require("./pg-options").pgOptions(connectionString),
     max: poolMax,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 3000,
     statement_timeout: 5000,
     application_name: "nicky-agent",
   });

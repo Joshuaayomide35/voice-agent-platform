@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, History, Play, Square, Cpu, AudioLines, Languages, Gauge, Clock, Wrench, Copy, Check } from "lucide-react";
-import { get, patch, post, formatTime } from "@/lib/api";
+import { get, patch, post, formatTime, fetchApi } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { TYPE_LABEL, LANGUAGES, TOOL_INFO, cap } from "@/lib/agents";
 import { DAYS } from "@/lib/options";
@@ -286,7 +286,7 @@ function VoicePick({ label, provider, list, value, onChange, disabled, name, mai
     if (state === "playing") { audio.current && audio.current.pause(); setState("idle"); return; }
     setErr(""); setState("loading");
     try {
-      const r = await fetch("/platform/api/voice-preview", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Platform": "1" }, body: JSON.stringify({ provider, voice: value, name }) });
+      const r = await fetchApi("/voice-preview", { method: "POST", headers: { "Content-Type": "application/json", "X-Platform": "1" }, body: JSON.stringify({ provider, voice: value, name }) });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error((d.problems && d.problems[0]) || "Could not play this voice."); }
       const url = URL.createObjectURL(await r.blob());
       const a = new Audio(url);

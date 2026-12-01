@@ -1,0 +1,48 @@
+# Render preview: Nicky service + platform API + WebSocket relay.
+# Preview only. Production stays on the client's Azure server (Caddy + systemd).
+# Render reads this file when you create a "Blueprint" from the repo.
+services:
+  - type: web
+    name: nicky-platform-preview
+    runtime: node
+    # free sleeps after 15 minutes without visits (first visit then takes ~1 minute).
+    # Use "starter" for a link that stays awake 24/7.
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    # Tables + migration + first admin, then the normal server. All safe to repeat.
+    startCommand: node scripts/preview-start.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: PREVIEW_MODE
+        value: "1"
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_SSL
+        value: require
+      - key: DB_CONNECT_TIMEOUT_MS
+        value: "10000"
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: LOG_LEVEL
+        value: info
+      # Fill these in on Render (Environment tab):
+      - key: DATABASE_URL          # Supabase "Session pooler" connection string
+        sync: false
+      - key: CORS_ORIGIN           # https://<your-app>.vercel.app
+        sync: false
+      - key: PLATFORM_PUBLIC_URL   # same Vercel address (used in invite and reset links)
+        sync: false
+      - key: PLATFORM_ADMIN_EMAIL
+        sync: false
+      - key: PLATFORM_ADMIN_PASSWORD
+        sync: false
+      - key: XAI_API_KEY           # optional: makes Test agent talk (Grok)
+        sync: false
+      - key: OPENAI_API_KEY        # optional: OpenAI voices + Listen previews
+        sync: false

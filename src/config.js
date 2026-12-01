@@ -26,7 +26,8 @@ const resolve = (p, def) => path.resolve(ROOT, p || def);
 const num = (v, def) => (v === undefined || v === "" || isNaN(Number(v)) ? def : Number(v));
 
 const readEnv = () => ({
-  host: process.env.HOST || "127.0.0.1",
+  // Azure: 127.0.0.1 behind Caddy. Render and other hosts give PORT and need 0.0.0.0.
+  host: process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1"),
   port: num(process.env.PORT, 3000),
   wsPath: process.env.WS_PATH || "/ws",
   xaiKey: process.env.XAI_API_KEY || "",
@@ -39,6 +40,14 @@ const readEnv = () => ({
   // Second voice provider (optional): OpenAI Realtime.
   openaiKey: process.env.OPENAI_API_KEY || "",
   openaiRealtimeUrl: (process.env.OPENAI_REALTIME_URL || "wss://api.openai.com/v1/realtime").replace(/\/$/, ""),
+  // Preview hosts with no files: the CRM public key as text (\n allowed).
+  jwtPublicKeyPem: (process.env.JWT_PUBLIC_KEY || "").replace(/\\n/g, "\n").trim(),
+  // PREVIEW_MODE=1: start without voice keys or the CRM key (preview links only, never production).
+  previewMode: process.env.PREVIEW_MODE === "1",
+  // Admin app on another address (e.g. https://x.vercel.app). Comma list.
+  corsOrigins: (process.env.CORS_ORIGIN || "").split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean),
+  // "none" only when the admin app calls this API directly from another site (needs HTTPS).
+  cookieSameSite: /^(none|strict)$/i.test(process.env.COOKIE_SAMESITE || "") ? process.env.COOKIE_SAMESITE.charAt(0).toUpperCase() + process.env.COOKIE_SAMESITE.slice(1).toLowerCase() : "Lax",
   jwtPublicKeyFile: resolve(process.env.JWT_PUBLIC_KEY_FILE, "config/jwt-public.pem"),
   jwtIssuer: process.env.JWT_ISSUER || "",
   jwtAudience: process.env.JWT_AUDIENCE || "chat-agent",

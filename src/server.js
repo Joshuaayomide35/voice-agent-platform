@@ -22,7 +22,10 @@ const PURGE_EVERY_MS = 60 * 60 * 1000;
 function createService(overrides = {}) {
   const env = { ...config.env, ...(overrides.env || {}) };
 
-  const publicKeyPem = overrides.publicKeyPem || fs.readFileSync(env.jwtPublicKeyFile, "utf8");
+  const publicKeyPem = overrides.publicKeyPem || env.jwtPublicKeyPem || (fs.existsSync(env.jwtPublicKeyFile) || !env.previewMode
+    ? fs.readFileSync(env.jwtPublicKeyFile, "utf8")
+    // Preview without the CRM key: a throwaway key nobody can sign with, so CRM sign-in is simply off.
+    : require("crypto").generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" }));
   // Extra CRMs (e.g. the real staging CRM next to the test CRM): config/jwt-keys/<issuer>.pem
   const keysDir = env.jwtKeysDir || require("path").join(require("path").dirname(env.jwtPublicKeyFile), "jwt-keys");
   const extraKeys = overrides.extraKeys || (fs.existsSync(keysDir) ? fs.readdirSync(keysDir)
@@ -248,10 +251,12 @@ function createService(overrides = {}) {
 function main() {
   const env = config.env;
   const problems = [];
-  if (!env.xaiKey && !env.xaiTokenUrl && !env.openaiKey) problems.push("XAI_API_KEY (or OPENAI_API_KEY) is not set");
+  const soft = [];   // preview mode: warn instead of stopping
+  if (!env.xaiKey && !env.xaiTokenUrl && !env.openaiKey) (env.previewMode ? soft : problems).push("XAI_API_KEY (or OPENAI_API_KEY) is not set");
   if (env.openaiKey) log.info("openai_voice_available", { note: "OpenAI Realtime can take chats (see voiceProvider in settings)" });
   if (!env.xaiKey && env.xaiTokenUrl) log.warn("xai_borrowed_pass_mode", { note: "testing only: using short-lived passes from XAI_TOKEN_URL" });
-  if (!fs.existsSync(env.jwtPublicKeyFile)) problems.push("JWT public key file not found: " + env.jwtPublicKeyFile);
+  if (!env.jwtPublicKeyPem && !fs.existsSync(env.jwtPublicKeyFile)) (env.previewMode ? soft : problems).push("JWT public key file not found: " + env.jwtPublicKeyFile);
+  for (const p of soft) log.warn("preview_mode_missing", { problem: p, note: "PREVIEW_MODE=1: starting anyway" });
   if (!env.jwtIssuer) log.warn("jwt_issuer_not_set", { note: "set JWT_ISSUER to enforce the token issuer" });
   try { config.globalSettings(); config.prompt(); config.tools(); } catch (e) { problems.push(e.message); }
   if (problems.length) { for (const p of problems) log.error("startup_check_failed", { problem: p }); process.exit(1); }
@@ -280,11 +285,14 @@ function main() {
   process.on("SIGINT", stop);
 }
 
-if (require.main === module) {
-  // Production: API keys and passwords come from Azure Key Vault (see src/vault.js).
-  require("./vault").load()
+// Production: API keys and passwords come from Azure Key Vault (see src/vault.js).
+// Off unless AZURE_KEY_VAULT_URL is set; then plain environment variables are used.
+function start() {
+  return require("./vault").load()
     .then((r) => { if (r.loaded.length) config.refreshEnv(); main(); })
     .catch((e) => { log.error("key_vault_failed", { msg: String(e && e.message).slice(0, 200) }); process.exit(1); });
 }
 
-module.exports = { createService };
+if (require.main === module) start();
+
+module.exports = { createService, start };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Upload, Plus, MoreHorizontal, FileText, Image as ImageIcon, Film, FileType, Bot, Users, Globe } from "lucide-react";
-import { get, post, patch, del, upload, formatTime } from "@/lib/api";
+import { get, post, patch, del, upload, formatTime, fileUrl } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
@@ -184,9 +184,9 @@ export default function Knowledge({ mode = "school" }) {
         {preview && (
           <DialogContent className="max-w-3xl">
             <DialogTitle className="pr-6">{preview.filename}</DialogTitle>
-            {preview.mime.startsWith("image/") && <img src={preview.url} alt={preview.filename} className="max-h-[70vh] w-full rounded-md border border-zinc-200 object-contain" />}
-            {preview.mime.startsWith("video/") && <video src={preview.url} controls className="max-h-[70vh] w-full rounded-md border border-zinc-200" />}
-            {preview.mime === "application/pdf" && <a className="text-sm underline" href={preview.url} target="_blank" rel="noreferrer">Open the PDF in a new tab</a>}
+            {preview.mime.startsWith("image/") && <img src={fileUrl(preview.url)} alt={preview.filename} className="max-h-[70vh] w-full rounded-md border border-zinc-200 object-contain" />}
+            {preview.mime.startsWith("video/") && <video src={fileUrl(preview.url)} controls className="max-h-[70vh] w-full rounded-md border border-zinc-200" />}
+            {preview.mime === "application/pdf" && <a className="text-sm underline" href={fileUrl(preview.url)} target="_blank" rel="noreferrer">Open the PDF in a new tab</a>}
           </DialogContent>
         )}
       </Dialog>

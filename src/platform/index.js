@@ -66,7 +66,12 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     const m = new RegExp("(?:^|;\\s*)" + COOKIE + "=([A-Za-z0-9_-]{20,})").exec(req.headers.cookie || "");
     return m ? m[1] : null;
   }
-  const setCookie = (value, maxAge) => COOKIE + "=" + value + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + maxAge + (secureCookie ? "; Secure" : "");
+  // SameSite=None (admin app on another site, calling this API directly) always needs Secure.
+  const sameSite = env.cookieSameSite || "Lax";
+  const setCookie = (value, maxAge) => COOKIE + "=" + value + "; Path=/; HttpOnly; SameSite=" + sameSite + "; Max-Age=" + maxAge + (secureCookie || sameSite === "None" ? "; Secure" : "");
+  // The admin app's own address when it is not served from here (Vercel preview).
+  const appOrigins = new Set(env.corsOrigins || []);
+  const allowedAppOrigin = (origin) => { try { return appOrigins.has(new URL(origin).origin); } catch (_) { return false; } };
   function readBody(req) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
@@ -83,6 +88,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     if (req.headers["x-platform"] !== "1") return false;
     const origin = req.headers.origin;
     if (!origin) return true;
+    if (allowedAppOrigin(origin)) return true;
     try { return new URL(origin).host === req.headers.host; } catch (_) { return false; }
   }
   function limited(key) {
@@ -462,6 +468,16 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     }
     if (url.startsWith("/app/")) { if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); } else serveApp(req, res, url); return true; }
     if (!url.startsWith("/platform/api/")) return false;
+    const origin = req.headers.origin;
+    if (origin && allowedAppOrigin(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Vary", "Origin");
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, { "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE", "Access-Control-Allow-Headers": "Content-Type, X-Platform", "Access-Control-Max-Age": "600" });
+        res.end(); return true;
+      }
+    }
     if (!enabled) { send(res, 503, { error: "platform_off", problems: ["The platform database is not set up (DATABASE_URL)."] }); return true; }
     (async () => {
       const { raw, ctx } = await context(req);

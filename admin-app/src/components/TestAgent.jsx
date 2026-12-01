@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { post } from "@/lib/api";
+import { post, BACKEND_ORIGIN } from "@/lib/api";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 
 // The Nicky chat window (/widget/) in a slide-over, running this agent's saved
@@ -14,14 +14,14 @@ export default function TestAgent({ open, onClose, schoolId, agent, dirty }) {
     if (!open) return;
     function onMessage(e) {
       const win = frame.current && frame.current.contentWindow;
-      if (!win || e.source !== win || e.origin !== window.location.origin) return;
+      if (!win || e.source !== win || e.origin !== BACKEND_ORIGIN) return;
       const m = e.data || {};
       if (typeof m.nicky !== "string") return;
-      const reply = (o) => win.postMessage({ ...o, nicky: m.nicky, rid: m.rid }, window.location.origin);
+      const reply = (o) => win.postMessage({ ...o, nicky: m.nicky, rid: m.rid }, BACKEND_ORIGIN);
       if (m.nicky === "ready") {
-        win.postMessage({ nicky: "shell", on: true }, window.location.origin);
-        win.postMessage({ nicky: "page", page: { id: "agent-test", title: "Agent test" }, pages: [], actions: [] }, window.location.origin);
-        win.postMessage({ nicky: "opened", reason: "user" }, window.location.origin);
+        win.postMessage({ nicky: "shell", on: true }, BACKEND_ORIGIN);
+        win.postMessage({ nicky: "page", page: { id: "agent-test", title: "Agent test" }, pages: [], actions: [] }, BACKEND_ORIGIN);
+        win.postMessage({ nicky: "opened", reason: "user" }, BACKEND_ORIGIN);
         return;
       }
       if (m.nicky === "token") {
@@ -51,7 +51,7 @@ export default function TestAgent({ open, onClose, schoolId, agent, dirty }) {
             ref={frame}
             key={agent.id + ":" + agent.version}
             title={`Test chat with ${agent.name}`}
-            src={"/widget/?agentName=" + encodeURIComponent(agent.name)}
+            src={BACKEND_ORIGIN + "/widget/?agentName=" + encodeURIComponent(agent.name)}
             allow="microphone; autoplay"
             className="min-h-0 w-full flex-1 border-0"
           />

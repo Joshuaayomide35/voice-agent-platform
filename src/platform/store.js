@@ -34,7 +34,7 @@ function createStore({ connectionString, pool, poolMax = 10 }) {
   if (!pool) {
     if (!connectionString) return null;
     const { Pool } = require("pg");
-    pool = new Pool({ connectionString, max: poolMax, idleTimeoutMillis: 30000, connectionTimeoutMillis: 3000, statement_timeout: 5000, application_name: "platform" });
+    pool = new Pool({ ...require("../pg-options").pgOptions(connectionString), max: poolMax, idleTimeoutMillis: 30000, statement_timeout: 5000, application_name: "platform" });
     pool.on("error", (e) => log.warn("platform_db_pool_error", { code: e && e.code }));
   }
   const q = (text, params) => pool.query(text, params);
