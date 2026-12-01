@@ -63,6 +63,8 @@ class PhoneCall {
     this.writes = Promise.resolve();
     this.userTurns = 0; this.lastUser = "";
     this.pendingWrites = new Map();
+    this.liveLog = [];              // Live Now: the transcript so far, in memory
+    this.liveStarted = Date.now();
   }
 
   // Public shape of the call for webhooks.
@@ -292,6 +294,8 @@ class PhoneCall {
   msg(role, content) {
     const c = this.call;
     if (role === "user") { this.userTurns++; this.lastUser = content; }
+    this.liveLog.push({ role, content: String(content || "").slice(0, 2000), at: new Date().toISOString() });
+    if (this.liveLog.length > 300) this.liveLog.shift();
     this.queue(() => this.d.tel.calls.addMessage(c.school_id, c.id, { role, content, agent_name: role === "agent" ? this.agent.name : null }));
   }
   action(kind, name, input, output, ok = true) {
@@ -449,8 +453,9 @@ class PhoneCall {
 
   // Agent-to-human: the carrier rings the person; if nobody answers, the
   // dial-result webhook brings the caller back to an agent to take a message.
-  async transferHuman(reason) {
-    const to = this.transfers.human;
+  // number: a staff member taking the call over from Live Now (else the agent's transfer number).
+  async transferHuman(reason, number) {
+    const to = number || this.transfers.human;
     this.action("transfer_human", to, { reason }, { started: true });
     this.transferring = true;
     await this.writes;
@@ -471,6 +476,17 @@ class PhoneCall {
       this.send({ type: "conversation.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: "[The transfer failed. Apologize and take a message so the team can call back.]" }] } });
       this.send({ type: "response.create" });
     }
+  }
+
+  // Live Now "Takeover": the agent says a colleague is joining, then the call is
+  // handed to the staff member's number (same path as a human transfer).
+  async takeover(number, byName) {
+    if (this.state !== "live" || this.transferring) throw Object.assign(new Error("not_live"), { status: 409, problems: ["This call is not live any more."] });
+    this.action("takeover", number, { by: byName || "" }, { started: true });
+    this.send({ type: "conversation.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: "[A colleague from the school is joining now. In one short sentence, tell the caller you are connecting them to a colleague. Do not ask anything.]" }] } });
+    this.send({ type: "response.create" });
+    await new Promise((r) => setTimeout(r, 1500));
+    return this.transferHuman("Taken over from Live Now" + (byName ? " by " + byName : ""), number);
   }
 
   hangupAfterSpeech() {

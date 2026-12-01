@@ -18,6 +18,7 @@ import TimeZoneSelect from "@/components/TimeZoneSelect";
 import InviteLink from "@/components/InviteLink";
 import AuditTable from "@/components/AuditTable";
 import { InviteDialog } from "./PlatformTeam";
+import NotificationSettings from "@/components/NotificationSettings";
 
 export function MemberStatus({ status }) {
   if (status === "active") return <Status tone="green">Active</Status>;
@@ -38,11 +39,13 @@ export default function Settings() {
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="hours">Working hours</TabsTrigger>
           <TabsTrigger value="team">Team members</TabsTrigger>
+          <TabsTrigger value="notifications">Notifications</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
         <TabsContent value="general"><General school={me.school} editable={editable} onSaved={reload} /></TabsContent>
         <TabsContent value="hours"><Hours school={me.school} editable={editable} onSaved={reload} /></TabsContent>
         <TabsContent value="team"><Team schoolId={me.schoolId} me={me} editable={editable} /></TabsContent>
+        <TabsContent value="notifications"><NotificationSettings schoolId={me.schoolId} editable={editable} /></TabsContent>
         <TabsContent value="activity"><Activity schoolId={me.schoolId} /></TabsContent>
       </Tabs>
     </div>

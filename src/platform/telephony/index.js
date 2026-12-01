@@ -48,7 +48,7 @@ function readRaw(req, max) {
   });
 }
 
-function createTelephony({ env, store, runtime, config, openUpstream, providers, voices, kbFallback, fetchImpl = globalThis.fetch, carriers, summarizeCall, rateTable, now = () => new Date(), crm, events, secrets }) {
+function createTelephony({ env, store, runtime, config, openUpstream, providers, voices, kbFallback, fetchImpl = globalThis.fetch, carriers, summarizeCall, rateTable, now = () => new Date(), crm, events, secrets, onFinalized }) {
   const tel = telephonyStore((t, p) => store.pool.query(t, p), store.pool);
   // Carrier credentials: environment / Key Vault, or a school's own (encrypted) account.
   carriers = carriers || createCarriers({ env: process.env, fetchImpl, lookup: secrets ? (name) => secrets.peek(name) : undefined });
@@ -76,6 +76,8 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
         await events.emit(done.school_id, "call.ended", { call: pub });
         if (done.needs_attention) await events.emit(done.school_id, "needs_attention", { call: pub });
       }
+      // Phase 5: usage roll-up and email alerts (never block the call end).
+      if (done && onFinalized) await Promise.resolve(onFinalized(done)).catch((e) => log.warn("after_call_failed", { code: e.code || e.name }));
       return done;
     })();
     finalizing.set(call.id, p);
@@ -587,8 +589,11 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
         const b = await readBody(req);
         const p = {};
         if (b.needs_attention !== undefined) p.needs_attention = !!b.needs_attention;
+        // Clearing the flag is "mark as handled": remember who and when.
+        if (b.needs_attention === false) { p.handled_at = now(); p.handled_by = actor.id; }
+        if (b.needs_attention === true) { p.handled_at = null; p.handled_by = null; }
         const row = await tel.calls.update(sid, id, p);
-        await audit("call.updated", "call", id, { needs_attention: call.needs_attention }, p);
+        await audit(b.needs_attention === false ? "call.handled" : "call.updated", "call", id, { needs_attention: call.needs_attention }, p);
         return send(res, 200, { call: row });
       }
       return send(res, 405, { error: "method_not_allowed" });

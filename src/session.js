@@ -89,6 +89,7 @@ class Session {
     this.transcript = [];           // this chat, kept in memory for the summary
     this.writes = Promise.resolve(); // history writes run in order
     this.convId = null;
+    this.liveLog = [];              // Live Now: this chat so far (kept even when history is off)
 
     this.timers.auth = setTimeout(() => this.end("auth_timeout"), this.d.config.globalSettings().authTimeoutSeconds * 1000);
     client.on("message", (data, isBinary) => this.onClient(data, isBinary));
@@ -213,7 +214,7 @@ class Session {
       try { a = await this.d.agents.forSession(this.identity, this.settings); }
       catch (e) { log.warn("agent_load_failed", { sid: this.id, code: e.code || e.name }); }
       if (a && a.error) return this.end(a.error);
-      if (a) { this.settings = a.settings; this.promptOverride = a.instructions; this.agentKb = a.kb; this.agentId = a.agent.id; }
+      if (a) { this.settings = a.settings; this.promptOverride = a.instructions; this.agentKb = a.kb; this.agentId = a.agent.id; this.platformSchoolId = a.agent.school_id; this.agentName = a.agent.name; }
     }
     const [voiceList, history, profile] = await Promise.all([this.d.voices.list(), this.loadHistory(), this.loadProfile()]);
     const ids = voiceList.ids;
@@ -649,6 +650,10 @@ class Session {
 
   record(role, content) {
     const text = String(content || "").trim();
+    if (text) {
+      this.liveLog.push({ role: role === "assistant" ? "agent" : role, content: text.slice(0, 2000), at: new Date().toISOString() });
+      if (this.liveLog.length > 300) this.liveLog.shift();
+    }
     if (!text || !this.historyOn()) return;
     this.transcript.push({ role, content: text });
     if (this.transcript.length > 400) this.transcript.shift();

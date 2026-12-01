@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Search, PhoneIncoming, PhoneOutgoing, Globe, ChevronLeft, ChevronRight, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
 import { get, patch } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
@@ -12,6 +13,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Status, Tag } from "@/components/ui/status";
 import TestCallDialog from "@/components/TestCallDialog";
+import FollowUps from "./FollowUps";
 
 const ALL = "__all";
 const rowTime = (iso) => { const d = new Date(iso); return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" }); };
@@ -21,7 +23,26 @@ export function AttentionBadge() {
   return <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800"><AlertCircle className="h-3 w-3" />Needs attention</span>;
 }
 
+// Calls page: the full history, and the Follow-ups (needs attention) queue.
 export default function Calls() {
+  const { me } = useSession();
+  const [sp, setSp] = useSearchParams();
+  const tab = sp.get("tab") === "follow-ups" ? "follow-ups" : "all";
+  const [count, setCount] = useState(null);
+  useEffect(() => { get(`/reports/follow-ups?school=${me.schoolId}&limit=1`).then((r) => setCount(r.open)).catch(() => {}); }, [me.schoolId]);
+  const tabs = (
+    <Tabs value={tab} onValueChange={(v) => setSp(v === "all" ? {} : { tab: v })} className="mb-4">
+      <TabsList>
+        <TabsTrigger value="all">All calls</TabsTrigger>
+        <TabsTrigger value="follow-ups">Follow-ups{count ? <span className="num ml-1.5 rounded bg-zinc-100 px-1.5 text-xs text-zinc-700">{count}</span> : null}</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  );
+  if (tab === "follow-ups") return <div><PageHeader title="Calls" description="Follow up on callbacks and calls the agent flagged." />{tabs}<FollowUps embedded onCount={setCount} /></div>;
+  return <CallList tabs={tabs} />;
+}
+
+function CallList({ tabs }) {
   const { me } = useSession();
   const editable = canWrite(me);
   const P = `/schools/${me.schoolId}`;
@@ -54,6 +75,7 @@ export default function Calls() {
       <PageHeader title="Calls" description={rows ? `${total} ${total === 1 ? "call" : "calls"}` : " "}>
         {editable && <Button variant="outline" onClick={() => setTestCall(true)}><PhoneOutgoing />Test call</Button>}
       </PageHeader>
+      {tabs}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-64">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />

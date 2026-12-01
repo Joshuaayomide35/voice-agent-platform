@@ -22,7 +22,9 @@ const DEFAULT_SECRETS = ["XAI_API_KEY", "OPENAI_API_KEY", "DATABASE_URL", "ADMIN
   // Phase 3 telephony (a missing secret is skipped)
   "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TELEPHONY_SECRET", "OPENAI_WEBHOOK_SECRET",
   // Phase 4: key for the encrypted secret store (CRM tokens, webhook secrets)
-  "PLATFORM_ENCRYPTION_KEY"];
+  "PLATFORM_ENCRYPTION_KEY",
+  // Phase 5: alert emails (first one set is used)
+  "RESEND_API_KEY", "SENDGRID_API_KEY", "SMTP_URL"];
 const SCOPE = "https://vault.azure.net";
 const API = "7.4";
 

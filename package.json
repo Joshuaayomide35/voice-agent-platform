@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/service.test.js test/history.test.js test/kb.test.js test/admin.test.js test/providers.test.js test/extras.test.js test/vault.test.js test/platform.test.js test/platform-agents.test.js test/platform-phone.test.js test/platform-integrations.test.js",
+    "test": "node --test test/service.test.js test/history.test.js test/kb.test.js test/admin.test.js test/providers.test.js test/extras.test.js test/vault.test.js test/platform.test.js test/platform-agents.test.js test/platform-phone.test.js test/platform-integrations.test.js test/platform-reports.test.js",
     "voices": "node scripts/voices.js",
     "dev-token": "node scripts/dev-keys.js",
     "test:history": "node --test test/history.test.js",

@@ -98,6 +98,7 @@ function createService(overrides = {}) {
 
   const registry = createRegistry();
   const sessions = new Set();
+  if (platform.attachWebSessions) platform.attachWebSessions(() => sessions);
 
   const json = (res, status, body, headers = {}) => {
     res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers });
@@ -209,7 +210,7 @@ function createService(overrides = {}) {
     const s = new Session(ws, { origin: req.headers.origin || "" }, {
       verify, config, voices: voiceDeps, registry, openUpstream, providers, history, summarize, kb, fetchImpl: overrides.fetchImpl,
       agents: platform.runtime,
-      onEnd: (sess) => sessions.delete(sess),
+      onEnd: (sess, reason) => { sessions.delete(sess); platform.webChatEnded && platform.webChatEnded(sess, reason); },
     });
     sessions.add(s);
   });
@@ -241,6 +242,7 @@ function createService(overrides = {}) {
     clearInterval(heartbeat);
     if (platform.telephony) platform.telephony.stopWorker();
     if (platform.webhooks) platform.webhooks.stop();
+    if (platform.usage) platform.usage.stopWorker();
     if (purgeTimer) clearInterval(purgeTimer);
     const ending = [...sessions];
     for (const s of ending) s.end("server_shutdown");
@@ -281,6 +283,8 @@ function main() {
   if (svc.platform.telephony && process.env.CAMPAIGN_WORKER !== "0") svc.platform.telephony.startWorker(Number(process.env.CAMPAIGN_WORKER_MS) || 15000);
   // Signed webhook deliveries with retries (same switch as the campaign worker).
   if (svc.platform.webhooks && process.env.CAMPAIGN_WORKER !== "0") svc.platform.webhooks.start(Number(process.env.WEBHOOK_WORKER_MS) || 5000);
+  // Phase 5: hourly usage roll-up catch-up (call end rolls up right away).
+  if (svc.platform.usage && process.env.CAMPAIGN_WORKER !== "0") svc.platform.usage.startWorker(Number(process.env.USAGE_ROLLUP_MS) || 3600000);
   voices.list({ apiBase: env.xaiApiBase, apiKey: env.xaiKey }).then((c) => {
     const s = config.globalSettings();
     if (c.ids) log.info("voices_loaded", { count: c.ids.length, configured: s.voice, available: c.ids.includes(s.voice) });

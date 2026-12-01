@@ -412,3 +412,64 @@ ALTER TABLE platform.phone_numbers ADD CONSTRAINT phone_numbers_source_check CHE
 ALTER TABLE platform.phone_numbers DROP CONSTRAINT IF EXISTS phone_numbers_caller_id_status_check;
 ALTER TABLE platform.phone_numbers ADD CONSTRAINT phone_numbers_caller_id_status_check CHECK (caller_id_status IN ('none', 'pending', 'verified'));
 ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS caller_name text;
+
+-- ============================================================
+-- Phase 5: follow-ups, alerts, usage & cost.
+-- ============================================================
+ALTER TABLE platform.calls   ADD COLUMN IF NOT EXISTS handled_by uuid REFERENCES platform.users (id) ON DELETE SET NULL;
+ALTER TABLE platform.calls   ADD COLUMN IF NOT EXISTS handled_at timestamptz;
+CREATE INDEX IF NOT EXISTS calls_followups_idx ON platform.calls (school_id, created_at DESC) WHERE (needs_attention OR callback_requested) AND handled_at IS NULL;
+-- { emails: [...], on_callback: bool, on_needs_attention: bool }
+ALTER TABLE platform.schools ADD COLUMN IF NOT EXISTS notifications jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+-- Per-minute rates in US cents. school_id NULL = the platform default; a row
+-- with a school_id overrides it for that school.
+CREATE TABLE IF NOT EXISTS platform.usage_rates (
+  id           uuid          PRIMARY KEY,
+  school_id    uuid          REFERENCES platform.schools (id) ON DELETE CASCADE,
+  carrier_in   numeric(8,3)  NOT NULL CHECK (carrier_in  >= 0),
+  carrier_out  numeric(8,3)  NOT NULL CHECK (carrier_out >= 0),
+  grok         numeric(8,3)  NOT NULL CHECK (grok   >= 0),
+  openai       numeric(8,3)  NOT NULL CHECK (openai >= 0),
+  updated_by   uuid          REFERENCES platform.users (id) ON DELETE SET NULL,
+  updated_at   timestamptz   NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS usage_rates_school_idx ON platform.usage_rates (school_id) WHERE school_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS usage_rates_platform_idx ON platform.usage_rates ((true)) WHERE school_id IS NULL;
+
+-- Daily roll-up (school time zone) of calls and web chats: AI minutes by
+-- provider + carrier minutes, priced with usage_rates. Rebuilt from calls.
+CREATE TABLE IF NOT EXISTS platform.usage_daily (
+  school_id        uuid          NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  day              date          NOT NULL,
+  agent_id         uuid,
+  agent_name       text          NOT NULL DEFAULT '',
+  channel          text          NOT NULL CHECK (channel IN ('phone', 'web')),
+  direction        text          NOT NULL,
+  provider         text          NOT NULL DEFAULT '',
+  calls            integer       NOT NULL DEFAULT 0,
+  answered         integer       NOT NULL DEFAULT 0,
+  ai_seconds       integer       NOT NULL DEFAULT 0,
+  carrier_minutes  integer       NOT NULL DEFAULT 0,
+  ai_cents         numeric(12,3) NOT NULL DEFAULT 0,
+  carrier_cents    numeric(12,3) NOT NULL DEFAULT 0,
+  total_cents      numeric(12,3) NOT NULL DEFAULT 0,
+  updated_at       timestamptz   NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS usage_daily_key ON platform.usage_daily (school_id, day, coalesce(agent_id, '00000000-0000-0000-0000-000000000000'::uuid), channel, direction, provider);
+
+-- Every alert we sent (or only logged, when no email service is set up).
+CREATE TABLE IF NOT EXISTS platform.notification_log (
+  id          bigserial   PRIMARY KEY,
+  school_id   uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  call_id     uuid        REFERENCES platform.calls (id) ON DELETE SET NULL,
+  kind        text        NOT NULL,
+  recipients  text[]      NOT NULL DEFAULT '{}',
+  subject     text        NOT NULL DEFAULT '',
+  body        text        NOT NULL DEFAULT '',
+  status      text        NOT NULL CHECK (status IN ('sent', 'logged', 'failed')),
+  provider    text,
+  error       text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notification_log_school_idx ON platform.notification_log (school_id, created_at DESC);

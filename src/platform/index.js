@@ -13,6 +13,9 @@ const { createSecrets } = require("./secrets");
 const { createCrm } = require("./crm");
 const { createWebhooks } = require("./webhooks");
 const { createIntegrations } = require("./integrations");
+const { createUsage } = require("./usage");
+const { createNotifier } = require("./notify");
+const { createReports } = require("./reports");
 const { openapi, postman } = require("./openapi");
 const { createRuntime } = require("./runtime");
 
@@ -258,8 +261,17 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   const secrets = store ? createSecrets({ pool: store.pool, fetchImpl: telephonyDeps.fetchImpl }) : null;
   const crm = store ? createCrm({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl, now: telephonyDeps.now }) : null;
   const webhooks = store ? createWebhooks({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl, now: telephonyDeps.now }) : null;
-  const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now, crm, events: webhooks, secrets }) : null;
+  // Phase 5: usage & cost roll-ups and email alerts, run when a call ends.
+  const usage = store ? createUsage({ pool: store.pool }) : null;
+  const notifier = store ? createNotifier({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl, appUrl: process.env.PLATFORM_PUBLIC_URL || "" }) : null;
+  const afterCall = async (call) => {
+    await usage.rollupCall(call.school_id, call.created_at);
+    if ((call.needs_attention || call.callback_requested) && !call.is_test) await notifier.callFlagged(call);
+  };
+  const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now, crm, events: webhooks, secrets, onFinalized: afterCall }) : null;
   const integrations = store ? createIntegrations({ store, telephony, agentsApi, crm, webhooks, secrets, send, readBody }) : null;
+  let webSessions = () => [];
+  const reports = store ? createReports({ store, telephony, usage, notifier, send, readBody, now: telephonyDeps.now || (() => new Date()), webSessions: () => webSessions() }) : null;
 
   // ---------- routes ----------
   async function api(req, res, url, raw, ctx) {
@@ -289,6 +301,9 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
       if (ctx.role === "school_staff") throw Object.assign(new Error("forbidden"), { status: 403, problems: ["Your role is view only."] });
       return agentsApi.preview(req, res);
     }
+
+    // ---- Phase 5 reports (school scope checked inside) ----
+    if (parts[0] === "reports") return reports.route(req, res, parts.slice(1), ctx, actor, auditCtx);
 
     // ---- super admin ----
     if (parts[0] === "admin") {
@@ -394,6 +409,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
         const r = await integrations.school(req, res, sid, parts.slice(3), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af));
         if (r !== null) return r;
       }
+      if (sub === "notifications") return reports.notifications(req, res, sid, parts.slice(3), ctx, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af));
       if (sub === "phone-numbers" || sub === "calls" || sub === "campaigns") {
         const r = await telephony.school(req, res, sid, parts.slice(2), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af), { send, readBody });
         if (r !== null) return r;
@@ -533,7 +549,11 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     }
     return handle(req, res);
   }
-  return { handle: handleAll, enabled, store, runtime, agentsApi, telephony, webhooks, crm, secrets, integrations, purge: () => store && store.sessions.purge() };
+  return { handle: handleAll, enabled, store, runtime, agentsApi, telephony, webhooks, crm, secrets, integrations, usage, notifier, reports,
+    // The Nicky web chats (Live Now) and their end (kept as "web" calls).
+    attachWebSessions: (fn) => { webSessions = fn; },
+    webChatEnded: (sess, reason) => (reports && sess && sess.platformSchoolId ? reports.recordWebChat(sess, reason) : Promise.resolve(null)),
+    purge: () => store && store.sessions.purge() };
 }
 
 module.exports = { createPlatform };

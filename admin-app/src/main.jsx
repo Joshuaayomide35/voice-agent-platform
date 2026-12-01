@@ -20,6 +20,9 @@ import PhoneNumbers from "@/pages/PhoneNumbers";
 import Calls from "@/pages/Calls";
 import Campaigns, { CampaignDetail } from "@/pages/Campaigns";
 import Integrations, { ApiReference } from "@/pages/Integrations";
+import Analytics from "@/pages/Analytics";
+import LiveNow from "@/pages/LiveNow";
+import FollowUps from "@/pages/FollowUps";
 
 function Home() {
   const { me } = useSession();
@@ -61,6 +64,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="crm-api" element={<SchoolOnly><Integrations /></SchoolOnly>} />
             <Route path="crm-api/:tab" element={<SchoolOnly><Integrations /></SchoolOnly>} />
             <Route path="api-docs" element={<SchoolOnly><ApiReference /></SchoolOnly>} />
+            <Route path="live" element={<LiveNow />} />
+            <Route path="analytics" element={<Analytics />} />
+            <Route path="analytics/:tab" element={<Analytics />} />
+            <Route path="follow-ups" element={<FollowUps />} />
             <Route path=":section" element={<SchoolOnly><Upcoming /></SchoolOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
