@@ -1,0 +1,15 @@
+{
+  "id": "dd-reports",
+  "title": "Reports: filters and exports",
+  "pages": [
+    "reports"
+  ],
+  "content": "Reports shows daily and weekly numbers: orders, deliveries, cash collected, outstanding cash, top brands, top cities and stock movement.\n\nPick a date range, then filter by Brand, City or Courier (filters combine). Click Export to download Excel/CSV.",
+  "faqs": [
+    {
+      "q": "Can I export orders for one brand?",
+      "a": "Yes. Choose the Brand filter and click Export."
+    }
+  ],
+  "media": []
+}

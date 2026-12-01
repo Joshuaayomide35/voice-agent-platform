@@ -1,0 +1,19 @@
+{
+  "id": "dd-dashboard",
+  "title": "Dashboard: your day at a glance",
+  "pages": [
+    "dashboard"
+  ],
+  "content": "The Dashboard shows today's business in one view: Today's orders, Completed deliveries, Cash to reconcile and Outstanding orders. Below that, Live deliveries lists every open order with its courier and status, and Low stock warns when a product is running out.\n\nA typical day: 1) Forward the morning's delivery messages to the Telegram bot (or use Telegram inbox). 2) Assign the new orders to couriers on the Orders page. 3) Watch progress here during the day. 4) At the end of the day, open Cash settlement and record what each courier hands over.\n\nClick any number card to jump to the matching list. The figures refresh every minute.",
+  "faqs": [
+    {
+      "q": "What does Cash to reconcile mean?",
+      "a": "It is the total cash couriers collected today that has not yet been recorded as handed over. Open Cash settlement to close it."
+    },
+    {
+      "q": "Where do I start in the morning?",
+      "a": "Open Telegram inbox to check new imported orders, then go to Orders and assign them to couriers."
+    }
+  ],
+  "media": []
+}

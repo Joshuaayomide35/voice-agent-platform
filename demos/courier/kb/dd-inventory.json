@@ -1,0 +1,19 @@
+{
+  "id": "dd-inventory",
+  "title": "Inventory: stock that updates itself",
+  "pages": [
+    "inventory"
+  ],
+  "content": "Inventory lists every product with brand, current stock and a low-stock limit. Stock goes down automatically when an order is marked Dispatched, and back up when a dispatched order is cancelled or returned.\n\nTo add new stock, click Receive stock, pick the product, enter the quantity and Save. To correct a count, click Adjust and give a reason (for example Damaged). Every change is kept in Stock history, so you can see who changed what and when.\n\nProducts below their low-stock limit are shown in orange and also appear on the Dashboard.",
+  "faqs": [
+    {
+      "q": "How do I add stock that just arrived?",
+      "a": "Click Receive stock, choose the product, enter the quantity and Save."
+    },
+    {
+      "q": "Why is a product orange?",
+      "a": "It is below its low-stock limit. Receive more stock or change the limit."
+    }
+  ],
+  "media": []
+}

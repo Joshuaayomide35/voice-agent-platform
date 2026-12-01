@@ -1,0 +1,28 @@
+{
+  "name": "nicky-agent-service",
+  "version": "0.4.0",
+  "description": "Voice and chat help assistant service (xAI realtime relay) for DrivingSchoolSoftware",
+  "main": "src/server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/service.test.js test/history.test.js test/kb.test.js test/admin.test.js test/providers.test.js test/extras.test.js test/vault.test.js",
+    "voices": "node scripts/voices.js",
+    "dev-token": "node scripts/dev-keys.js",
+    "test:history": "node --test test/history.test.js",
+    "test:ui": "node test/ui.walkthrough.js",
+    "dev": "node scripts/dev-harness.js",
+    "admin-password": "node scripts/admin-password.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "pg": "^8.13.1",
+    "ws": "^8.18.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

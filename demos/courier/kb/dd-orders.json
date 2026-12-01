@@ -1,0 +1,23 @@
+{
+  "id": "dd-orders",
+  "title": "Orders: create, assign and track deliveries",
+  "pages": [
+    "orders"
+  ],
+  "content": "Orders lists every delivery with its number, customer, city, brand, value, courier and status. Statuses go in this order: New, Assigned, Dispatched, Delivered, Settled.\n\nTo assign an order: tick one or more orders, click Assign courier, pick the courier and click Save. The status becomes Assigned.\n\nWhen the courier picks up the goods, click Mark dispatched. This deducts the products from Inventory automatically (only once, even if you click twice).\n\nWhen the customer has the order, click Mark delivered. Cash-on-delivery amounts then appear on the courier's settlement for the day.\n\nTo add an order by hand, click New order and fill in customer, phone, address, city, products, quantity and price. Use the filters (Status, City, Brand, Courier) to narrow the list; filters can be combined, for example Brand A in Tel Aviv. Click Export to download the filtered list as Excel/CSV.\n\nTo cancel an order, open it and click Cancel order. If it was already dispatched, the stock is put back automatically.",
+  "faqs": [
+    {
+      "q": "How do I assign an order to a courier?",
+      "a": "Tick the order, click Assign courier, choose the courier and click Save."
+    },
+    {
+      "q": "Why did my stock go down?",
+      "a": "Stock is deducted when an order is marked Dispatched. Cancelling a dispatched order puts it back."
+    },
+    {
+      "q": "Can I see only one brand in one city?",
+      "a": "Yes. Set the Brand filter and the City filter together; Export downloads exactly that list."
+    }
+  ],
+  "media": []
+}

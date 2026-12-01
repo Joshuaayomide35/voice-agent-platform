@@ -1,0 +1,14 @@
+{
+  "id": "sample-getting-started",
+  "title": "SAMPLE: Getting started as a school admin",
+  "pages": ["dashboard"],
+  "content": "SAMPLE CONTENT FOR TESTING ONLY. Replace with the real DSS help guides.\n\nThe Dashboard is the admin's starting point. It shows today's lessons, new enrollments, unpaid balances and messages from students.\n\nTo set up a new school, work through the setup checklist on the Dashboard: school details, instructors, vehicles, programs and prices, then online enrollment. Each step opens the right settings page.\n\nTo add a new student, open Students and click Add student. Fill in the name, date of birth, contact details and the program, then save. The student receives a welcome email with their login.",
+  "faqs": [
+    { "q": "Where is the setup checklist?", "a": "On the Dashboard, in the Getting started box at the top. It disappears when every step is done." },
+    { "q": "How do I add a new student?", "a": "Open Students, click Add student, fill in the form and save." }
+  ],
+  "media": [
+    { "type": "video", "title": "SAMPLE video: Dashboard tour", "url": "https://vimeo.com/76979871" },
+    { "type": "article", "title": "SAMPLE article: Setup checklist", "url": "https://example.com/help/setup-checklist" }
+  ]
+}

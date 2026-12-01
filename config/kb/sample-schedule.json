@@ -1,0 +1,15 @@
+{
+  "id": "sample-schedule",
+  "title": "SAMPLE: Scheduling lessons",
+  "pages": [
+    "schedule"
+  ],
+  "content": "SAMPLE CONTENT FOR TESTING ONLY.\n\nTo book a lesson, open Schedule and click New lesson. Choose the student, the instructor, the lesson type (in-car, classroom or road test), the date and the time, then save. The student gets a confirmation by email and text.\n\nTo stop lessons being booked at a certain time, click Block time. To set when each instructor works, click Instructor availability.",
+  "faqs": [
+    {
+      "q": "How do I cancel a lesson?",
+      "a": "Click the lesson in the schedule and choose Cancel. The student is told automatically."
+    }
+  ],
+  "media": []
+}

@@ -1,0 +1,15 @@
+{
+  "id": "sample-billing",
+  "title": "SAMPLE: Payments and refunds",
+  "pages": [
+    "billing"
+  ],
+  "content": "SAMPLE CONTENT FOR TESTING ONLY.\n\nTo record a payment taken in person, open Billing and click Record payment. Choose the student, amount and method (card, cash or check).\n\nTo remind students about unpaid balances, click Send reminders. To give money back, click Refund, choose the payment and the amount.",
+  "faqs": [
+    {
+      "q": "Can I refund part of a payment?",
+      "a": "Yes. Click Refund, choose the payment and type a smaller amount."
+    }
+  ],
+  "media": []
+}

@@ -1,0 +1,47 @@
+{
+  "agentName": "Noa",
+  "productName": "DeliveryDesk",
+  "productShort": "DeliveryDesk",
+  "voice": "carina",
+  "fallbackVoice": "eve",
+  "language": "auto",
+  "greeting": "Say your opening line now, warmly, in two short sentences, then wait. Start with: Hi, I'm Noa, your DeliveryDesk assistant. Then say you can help with orders, couriers, stock and the end-of-day cash, in English or Hebrew, and ask what they would like to do.",
+  "silenceSeconds": 30,
+  "maxMinutes": 20,
+  "warnBeforeEndSeconds": 60,
+  "ratePerMin": 0.05,
+  "addressUserByFirstName": false,
+  "saveHistory": true,
+  "historyTurns": 10,
+  "historySummaries": 3,
+  "historyMaxChars": 4000,
+  "retentionDays": 7,
+  "maxPageContextChars": 6000,
+  "maxSessionsPerUser": 2,
+  "maxSessionsTotal": 50,
+  "authTimeoutSeconds": 10,
+  "tokenRefreshGraceSeconds": 20,
+  "allowedOrigins": [],
+  "ui": {
+    "title": "Noa",
+    "subtitle": "DeliveryDesk assistant",
+    "accent": "#0f9d8a",
+    "position": "right",
+    "theme": "light",
+    "welcome": "Hi, I'm Noa. Ask me anything about DeliveryDesk, in English or Hebrew, by voice or by typing.",
+    "suggestions": [
+      "What can I do on this page?",
+      "How do I import an order from Telegram?",
+      "How much cash should each courier hand over today?",
+      "איך אני משייכת הזמנה לשליח?"
+    ]
+  },
+  "placeholders": {
+    "school_name": "the delivery business",
+    "support_contact": "Joshua from Echospectra (the team that built DeliveryDesk)",
+    "support_hours": "",
+    "sales_contact": "Joshua from Echospectra",
+    "help_center_url": ""
+  },
+  "schools": {}
+}

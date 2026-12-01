@@ -1,0 +1,51 @@
+"use strict";
+// Quick browser check of scripts/demo-crm.js with a running service on :3000.
+const { chromium } = require("playwright");
+const fs = require("fs");
+const OUT = process.argv[2] || ".";
+(async () => {
+  const b = await chromium.launch();
+  const ok = (n, v, x) => console.log((v ? "PASS " : "FAIL ") + n + (x ? "  " + x : ""));
+  const errors = [];
+  const ctx = await b.newContext({ viewport: { width: 1366, height: 820 } });
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push(String(e)));
+  p.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const CRM = process.env.CRM_URL || "http://127.0.0.1:4100";
+  await p.goto(CRM + "/");
+  ok("redirects to the dashboard", p.url().endsWith("/admin/students") === false && p.url().endsWith("/admin/dashboard"));
+  // Persistent mode: the CRM pages live inside a frame, Nicky outside it.
+  const app = p.frameLocator("#nicky-app-frame");
+  await app.locator("body").waitFor({ timeout: 8000 });
+  await p.waitForFunction(() => /Dashboard/.test(document.title), null, { timeout: 8000 });
+  ok("sample CRM runs in persistent mode", true);
+  await app.locator("nav summary", { hasText: "Account Management" }).click();
+  await app.locator("nav a[href='/admin/staff']").click();
+  await p.waitForFunction(() => /Staff/.test(document.title), null, { timeout: 8000 });
+  await p.locator("button.fab").click();
+  const f = p.frameLocator('iframe[title="Nicky help assistant"]');
+  await f.locator("#input").fill("hello");
+  await f.locator("#input").press("Enter");
+  await f.locator(".msg.bot", { hasText: "fake xAI" }).waitFor({ timeout: 8000 });
+  ok("chat works on the sample CRM", true);
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: OUT + "/demo-crm.png" });
+  const nf = p.frames().find((x) => /\/widget\//.test(x.url()));
+  await nf.evaluate(() => { window.__same = 1; });
+  await app.locator("nav a[href='/admin/locations']").click();
+  await p.waitForTimeout(2500); console.log('title now:', await p.title(), p.url(), await app.locator("nav a[href='/admin/locations']").isVisible());
+  await p.waitForTimeout(800);
+  ok("changing CRM page does not reload Nicky", (await nf.evaluate(() => window.__same).catch(() => 0)) === 1 && /locations/i.test(p.url()), p.url());
+  if (!process.env.OUT) { ok("no script errors", errors.length === 0, errors.join(" | ")); await b.close(); return; }
+  const instr = fs.readFileSync(process.env.OUT + "/instr.txt", "utf8");
+  ok("Nicky knows the current page", /THE ADMIN IS NOW ON THIS PAGE: "Students"/.test(instr));
+  ok("Nicky gets the page list", /- billing: Billing/.test(instr));
+  ok("no tester id or school id in Nicky's instructions", !/tester-|demo-school/.test(instr));
+  const c2 = await (await b.newContext()).newPage();
+  const t1 = await p.evaluate(() => fetch("/token").then((r) => r.text()));
+  const t2 = await (async () => { await c2.goto(CRM + "/admin/dashboard"); return c2.evaluate(() => fetch("/token").then((r) => r.text())); })();
+  const sub = (t) => JSON.parse(Buffer.from(t.split(".")[1], "base64url")).sub;
+  ok("each browser gets its own test user", sub(t1) !== sub(t2), sub(t1) + " vs " + sub(t2));
+  ok("no script errors", errors.length === 0, errors.join(" | "));
+  await b.close();
+})().catch((e) => { console.error("ERROR", e.message); process.exit(1); });

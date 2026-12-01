@@ -1,0 +1,19 @@
+{
+  "id": "dd-couriers",
+  "title": "Couriers: team, deliveries and private calls",
+  "pages": [
+    "couriers"
+  ],
+  "content": "Couriers lists your delivery team with today's assigned, dispatched and delivered orders and the cash each one is expected to bring back.\n\nTo add a courier, click Add courier and enter name and phone. Click a courier to see their deliveries today and their history.\n\nPrivate calling: couriers call customers through the business number, so nobody's personal number is shared. On the courier's app, the Call customer button connects the call.\n\nCouriers only see their own deliveries; the owner sees everything.",
+  "faqs": [
+    {
+      "q": "How do I add a new courier?",
+      "a": "Click Add courier, enter name and phone, then Save."
+    },
+    {
+      "q": "Can customers see the courier's personal number?",
+      "a": "No. Calls go through the business number."
+    }
+  ],
+  "media": []
+}

@@ -1,0 +1,19 @@
+{
+  "id": "dd-customers",
+  "title": "Customers: profiles and order history",
+  "pages": [
+    "customers"
+  ],
+  "content": "Customers holds a profile for everyone you deliver to: name, phone, addresses, brands they buy, previous orders, amounts paid or outstanding and delivery history.\n\nSearch by name, phone or city. Click a customer to open the profile; the Orders tab shows their full history and the Balance shows anything still unpaid.\n\nProfiles are created automatically from Telegram orders. To add one by hand, click Add customer. If two profiles belong to the same person, open one and click Merge, then pick the other profile.",
+  "faqs": [
+    {
+      "q": "How do I find a customer's past orders?",
+      "a": "Search the customer, open the profile and look at the Orders tab."
+    },
+    {
+      "q": "I have the same customer twice, what do I do?",
+      "a": "Open one profile, click Merge and choose the duplicate."
+    }
+  ],
+  "media": []
+}

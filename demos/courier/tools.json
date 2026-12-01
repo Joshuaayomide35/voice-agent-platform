@@ -1,0 +1,60 @@
+[
+  {
+    "type": "function",
+    "name": "scan_page",
+    "description": "Read exactly what is on the user's screen right now: headings, tabs, buttons, form fields, tables, popups and text. Use it when the user asks about this page, what something is, or where to click.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "runs": "client"
+  },
+  {
+    "type": "function",
+    "name": "search_site",
+    "description": "Search the official help guides for a topic. Use it for how-to questions, when the user asks about something that may be on another page, or when the current page does not answer the question.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What to look for, in a few keywords"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "runs": "server"
+  },
+  {
+    "type": "function",
+    "name": "get_page_help",
+    "description": "Get the official help articles, videos and images for the page the user is on. Use for how-to questions; shows them in the chat.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "runs": "server"
+  },
+  {
+    "type": "function",
+    "name": "open_page",
+    "description": "Take the user to another page of the CRM. Use the page id from the page list you were given.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "page_id": {
+          "type": "string",
+          "description": "The id of the page to open"
+        }
+      },
+      "required": [
+        "page_id"
+      ]
+    },
+    "runs": "client"
+  }
+]

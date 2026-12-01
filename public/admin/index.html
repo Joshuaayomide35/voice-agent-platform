@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nicky settings</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="loginbox">
+    <div class="brand"><span class="logo">N</span> Nicky settings</div>
+    <label>User name <input id="lUser" autocomplete="username" required></label>
+    <label>Password <input id="lPass" type="password" autocomplete="current-password" required></label>
+    <div class="err" id="lErr" role="alert"></div>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+</section>
+
+<div id="app" class="app" hidden>
+  <aside class="side">
+    <div class="brand"><span class="logo">N</span> Nicky settings</div>
+    <nav id="nav" aria-label="Sections"></nav>
+    <div class="who"><span id="who"></span> <button class="link" id="logout" type="button">Sign out</button></div>
+  </aside>
+  <main class="main">
+    <header class="bar">
+      <h1 id="title">Overview</h1>
+      <div class="savebar" id="savebar" hidden>
+        <span>Unsaved changes</span>
+        <button class="btn" id="discard" type="button">Discard</button>
+        <button class="btn primary" id="save" type="button">Save changes</button>
+      </div>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="admin.js"></script>
+</body>
+</html>

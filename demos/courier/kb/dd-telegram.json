@@ -1,0 +1,23 @@
+{
+  "id": "dd-telegram",
+  "title": "Telegram inbox: orders from forwarded messages",
+  "pages": [
+    "telegram"
+  ],
+  "content": "Forward any delivery message to your private DeliveryDesk Telegram bot. The system reads it and fills in customer name, phone, address, city, products, quantity, brand and price, then creates the order and links it to the customer. The bot replies in Telegram to confirm.\n\nThe Telegram inbox page shows every forwarded message and what was extracted. Imported means the order was created. Needs review means something important was missing or unclear (for example no phone number): the system never guesses. Click Review, fill in the missing field and click Create order.\n\nIf the phone number matches an existing customer, the order is added to that customer's history instead of creating a duplicate.\n\nOnly approved Telegram accounts can send orders to the bot. To approve another staff member, go to Settings, Telegram access.",
+  "faqs": [
+    {
+      "q": "What happens if a message is missing the phone number?",
+      "a": "It goes to Needs review. Click Review, add the phone and click Create order."
+    },
+    {
+      "q": "Will it create the same customer twice?",
+      "a": "No. If the phone matches an existing customer, the order is linked to that customer."
+    },
+    {
+      "q": "Who can send orders to the bot?",
+      "a": "Only approved Telegram accounts, managed in Settings, Telegram access."
+    }
+  ],
+  "media": []
+}

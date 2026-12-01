@@ -1,0 +1,57 @@
+{
+  "agentName": "Nicky",
+  "voice": "carina",
+  "fallbackVoice": "eve",
+  "language": "auto",
+  "greeting": "Say your opening line now, warmly, in two short sentences, then wait. Start with: Hi, I'm Nicky, here to help you with DrivingSchoolSoftware. Then say there is no rush and no question is too small, and ask whether they are setting up for the first time or already using it.",
+
+  "silenceSeconds": 15,
+  "maxMinutes": 20,
+  "warnBeforeEndSeconds": 60,
+  "ratePerMin": 0.05,
+
+  "addressUserByFirstName": false,
+
+  "saveHistory": true,
+  "historyTurns": 10,
+  "historySummaries": 3,
+  "historyMaxChars": 4000,
+  "retentionDays": 7,
+
+  "maxPageContextChars": 6000,
+
+  "maxSessionsPerUser": 2,
+  "maxSessionsTotal": 100,
+  "authTimeoutSeconds": 10,
+  "tokenRefreshGraceSeconds": 20,
+  "allowedOrigins": [],
+
+  "ui": {
+    "title": "Nicky",
+    "subtitle": "DSS help assistant",
+    "accent": "#2563eb",
+    "position": "right",
+    "theme": "light",
+    "welcome": "Hi, I'm Nicky. Ask me anything about DrivingSchoolSoftware, by voice or by typing.",
+    "suggestions": [
+      "What can I do on this page?",
+      "How do I add a new student?",
+      "Show me a video about this page"
+    ]
+  },
+
+  "placeholders": {
+    "school_name": "",
+    "support_contact": "",
+    "support_hours": "",
+    "sales_contact": "",
+    "help_center_url": ""
+  },
+
+  "schools": {
+    "example-school-id": {
+      "voice": "eve",
+      "silenceSeconds": 30
+    }
+  }
+}

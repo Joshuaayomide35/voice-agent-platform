@@ -1,0 +1,25 @@
+{
+  "id": "sample-students",
+  "title": "SAMPLE: Adding and managing students",
+  "pages": [
+    "students"
+  ],
+  "content": "SAMPLE CONTENT FOR TESTING ONLY. Replace with the real DSS help guides.\n\nTo add a student, open Students and click Add student. Enter the name, date of birth, phone, email and the program (Teen, Adult or Defensive driving), then click Save. The student gets a welcome email with their login.\n\nTo add many students at once, click Import from CSV and upload a spreadsheet with the columns name, email, phone and program.\n\nUse the search box to find a student by name, email or phone, and the program filter to see one program only. Click a student to see their progress, lessons and balance.",
+  "faqs": [
+    {
+      "q": "Can I import students from a spreadsheet?",
+      "a": "Yes. Click Import from CSV on the Students page and upload a CSV with name, email, phone and program."
+    },
+    {
+      "q": "How do I see a student's progress?",
+      "a": "Click the student's name. The Progress column also shows completed hours out of the required hours."
+    }
+  ],
+  "media": [
+    {
+      "type": "article",
+      "title": "SAMPLE article: Importing students",
+      "url": "https://example.com/help/import-students"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "dd-cash",
+  "title": "Cash settlement: end-of-day courier cash",
+  "pages": [
+    "cash"
+  ],
+  "content": "Cash settlement shows, for each courier, the cash they should hand over today: the total of their delivered cash-on-delivery orders.\n\nAt the end of the day: 1) Click the courier. 2) Check the list of orders and the Expected total. 3) Type the amount actually handed over in Received and click Confirm. If there is a difference, it is shown as Outstanding (for example expected 1,300 shekels, received 1,200, outstanding 100) and carried to the next day until settled.\n\nWhen a courier is fully settled, their orders change to Settled. Click Export for the day's settlement report.",
+  "faqs": [
+    {
+      "q": "How much should a courier hand over?",
+      "a": "Open Cash settlement and click the courier: the Expected amount is the total of their delivered cash orders today."
+    },
+    {
+      "q": "What if the courier hands over less?",
+      "a": "Type what you received and click Confirm. The difference shows as Outstanding until it is settled."
+    }
+  ],
+  "media": []
+}

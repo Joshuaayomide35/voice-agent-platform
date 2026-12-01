@@ -1,0 +1,527 @@
+[
+ {
+  "id": "company-info",
+  "label": "Company Info",
+  "menu": "Configuration > Company Info",
+  "group": "Configuration",
+  "nav": "NAV-01-company-info.png"
+ },
+ {
+  "id": "locations",
+  "label": "Locations",
+  "menu": "Account Management > Locations",
+  "group": "Account Management",
+  "nav": "NAV-02-locations.png"
+ },
+ {
+  "id": "staff",
+  "label": "Staff",
+  "menu": "Account Management > Staff",
+  "group": "Account Management",
+  "nav": "NAV-03-staff.png"
+ },
+ {
+  "id": "vehicle-list",
+  "label": "Vehicle List",
+  "menu": "Account Management > Vehicles > Vehicle List",
+  "group": "Account Management",
+  "nav": "NAV-04-vehicle-list.png"
+ },
+ {
+  "id": "components-products",
+  "label": "Components/Products",
+  "menu": "Account Management > Services > Components",
+  "group": "Account Management",
+  "nav": "NAV-05-components-products.png"
+ },
+ {
+  "id": "fees",
+  "label": "Fees",
+  "menu": "Account Management > Services > Fees",
+  "group": "Account Management",
+  "nav": "NAV-06-fees.png"
+ },
+ {
+  "id": "discounts",
+  "label": "Discounts",
+  "menu": "Account Management > Services > Discounts",
+  "group": "Account Management",
+  "nav": "NAV-07-discounts.png"
+ },
+ {
+  "id": "miscellaneous",
+  "label": "Miscellaneous",
+  "menu": "Account Management > Services > Miscellaneous",
+  "group": "Account Management",
+  "nav": "NAV-08-miscellaneous.png"
+ },
+ {
+  "id": "services-packages",
+  "label": "Services/Packages",
+  "menu": "Account Management > Services > Services",
+  "group": "Account Management",
+  "nav": "NAV-09-services-packages.png"
+ },
+ {
+  "id": "account-settings",
+  "label": "Account Settings",
+  "menu": "Configuration > Account Settings",
+  "group": "Configuration",
+  "nav": "NAV-10-account-settings.png"
+ },
+ {
+  "id": "scheduler-settings",
+  "label": "Scheduler Settings",
+  "menu": "Configuration > Scheduler Settings",
+  "group": "Configuration",
+  "nav": "NAV-11-scheduler-settings.png"
+ },
+ {
+  "id": "integrate-payment",
+  "label": "Integrate Payment",
+  "menu": "Configuration > Integrate Payment",
+  "group": "Configuration",
+  "nav": "NAV-12-integrate-payment.png"
+ },
+ {
+  "id": "student-leads",
+  "label": "Student Leads",
+  "menu": "Student Leads",
+  "group": "Students",
+  "nav": "NAV-13-student-leads.png"
+ },
+ {
+  "id": "new-student-enrollment",
+  "label": "New Student Enrollment",
+  "menu": "New Student Enrollment",
+  "group": "Students",
+  "nav": "NAV-14-new-student-enrollment.png"
+ },
+ {
+  "id": "advanced-search",
+  "label": "Advanced Search",
+  "menu": "Advanced Search",
+  "group": "Students",
+  "nav": "NAV-15-advanced-search.png"
+ },
+ {
+  "id": "student-account-profile",
+  "label": "Student Account - Profile",
+  "menu": "Student Account > Profile",
+  "group": "Student Account",
+  "nav": "NAV-16-student-account-profile.png"
+ },
+ {
+  "id": "student-account-enrollment-billing",
+  "label": "Student Account - Enrollment/Billing",
+  "menu": "Student Account > Enrollment/Billing",
+  "group": "Student Account",
+  "nav": "NAV-17-student-account-enrollment-billing.png"
+ },
+ {
+  "id": "student-account-appointments-files-messages",
+  "label": "Student Account - Appointments, Files, Messages",
+  "menu": "Student Account > Appointments",
+  "group": "Student Account",
+  "nav": "NAV-18-student-account-appointments-files-messages.png"
+ },
+ {
+  "id": "student-account-tpr-quiz-activity",
+  "label": "Student Account - TPR",
+  "menu": "Student Account > TPR",
+  "group": "Student Account",
+  "nav": "NAV-19-student-account-tpr-quiz-activity.png"
+ },
+ {
+  "id": "scheduling-schedulers",
+  "label": "Schedulers",
+  "menu": "Scheduling > Single Instructor",
+  "group": "Scheduling",
+  "nav": "NAV-20-scheduling-schedulers.png"
+ },
+ {
+  "id": "manage-time-slots",
+  "label": "Manage Time Slots",
+  "menu": "Scheduling > Open Time Slots",
+  "group": "Scheduling",
+  "nav": "NAV-21-manage-time-slots.png"
+ },
+ {
+  "id": "classroom",
+  "label": "Classroom",
+  "menu": "Classroom > Class List",
+  "group": "Classroom",
+  "nav": "NAV-22-classroom.png"
+ },
+ {
+  "id": "communication-center",
+  "label": "Communication Center",
+  "menu": "Communication > Communication Center",
+  "group": "Communication",
+  "nav": "NAV-23-communication-center.png"
+ },
+ {
+  "id": "email-templates",
+  "label": "Email Templates",
+  "menu": "Communication > Email Templates",
+  "group": "Communication",
+  "nav": "NAV-24-email-templates.png"
+ },
+ {
+  "id": "student-resources",
+  "label": "Student Resources",
+  "menu": "Communication > Student Resources",
+  "group": "Communication",
+  "nav": "NAV-25-student-resources.png"
+ },
+ {
+  "id": "sms-dashboard",
+  "label": "SMS Dashboard",
+  "menu": "Communication > Texting / SMS > Dashboard",
+  "group": "Communication",
+  "nav": "NAV-26-sms-dashboard.png"
+ },
+ {
+  "id": "sms-chat",
+  "label": "SMS Chat",
+  "menu": "Communication > Texting / SMS > SMS Chat",
+  "group": "Communication",
+  "nav": "NAV-27-sms-chat.png"
+ },
+ {
+  "id": "sms-bulk-sms",
+  "label": "SMS Bulk SMS",
+  "menu": "Communication > Texting / SMS > Bulk SMS",
+  "group": "Communication",
+  "nav": "NAV-28-sms-bulk-sms.png"
+ },
+ {
+  "id": "sms-invite",
+  "label": "SMS Invite",
+  "menu": "Communication > Texting / SMS > SMS Invite",
+  "group": "Communication",
+  "nav": "NAV-29-sms-invite.png"
+ },
+ {
+  "id": "sms-settings-general",
+  "label": "SMS Settings General",
+  "menu": "Communication > Texting / SMS > Settings > General",
+  "group": "Communication",
+  "nav": "NAV-30-sms-settings-general.png"
+ },
+ {
+  "id": "sms-settings-templates",
+  "label": "SMS Settings Templates",
+  "menu": "Communication > Texting / SMS > Settings > Templates",
+  "group": "Communication",
+  "nav": "NAV-31-sms-settings-templates.png"
+ },
+ {
+  "id": "sms-settings-user-rights",
+  "label": "SMS Settings User Rights",
+  "menu": "Communication > Texting / SMS > Settings > User Rights",
+  "group": "Communication",
+  "nav": "NAV-32-sms-settings-user-rights.png"
+ },
+ {
+  "id": "sms-history",
+  "label": "SMS History",
+  "menu": "Communication > Texting / SMS > SMS History",
+  "group": "Communication",
+  "nav": "NAV-33-sms-history.png"
+ },
+ {
+  "id": "sms-conversation-history",
+  "label": "SMS Conversation History",
+  "menu": "Communication > Texting / SMS > Conversation History",
+  "group": "Communication",
+  "nav": "NAV-34-sms-conversation-history.png"
+ },
+ {
+  "id": "website-content-widget",
+  "label": "Website Content Widget",
+  "menu": "Communication > Widget",
+  "group": "Communication",
+  "nav": "NAV-35-website-content-widget.png"
+ },
+ {
+  "id": "website-faq",
+  "label": "Website FAQ",
+  "menu": "Communication > Website FAQ",
+  "group": "Communication",
+  "nav": "NAV-36-website-faq.png"
+ },
+ {
+  "id": "online-quiz-tests",
+  "label": "Online Quiz Tests",
+  "menu": "Account Management > Services > Online Quiz / Tests",
+  "group": "Account Management",
+  "nav": "NAV-37-online-quiz-tests.png"
+ },
+ {
+  "id": "add-quiz",
+  "label": "Add Quiz",
+  "menu": "Account Management > Services > Online Quiz / Tests > ADD NEW",
+  "group": "Account Management",
+  "nav": "NAV-38-add-quiz.png"
+ },
+ {
+  "id": "file-management",
+  "label": "File Management",
+  "menu": "Account Management > File Management",
+  "group": "Account Management",
+  "nav": "NAV-39-file-management.png"
+ },
+ {
+  "id": "file-upload-students",
+  "label": "File Upload Students",
+  "menu": "Account Management > File Management > Student",
+  "group": "Account Management",
+  "nav": "NAV-40-file-upload-students.png"
+ },
+ {
+  "id": "payroll-management",
+  "label": "Payroll Management",
+  "menu": "Account Management > Payroll Management",
+  "group": "Account Management",
+  "nav": "NAV-41-payroll-management.png"
+ },
+ {
+  "id": "high-schools",
+  "label": "High Schools",
+  "menu": "Account Management > High Schools",
+  "group": "Account Management",
+  "nav": "NAV-42-high-schools.png"
+ },
+ {
+  "id": "how-did-you-hear",
+  "label": "How Did You Hear",
+  "menu": "Account Management > How did you hear",
+  "group": "Account Management",
+  "nav": "NAV-43-how-did-you-hear.png"
+ },
+ {
+  "id": "vehicle-maint-dashboard",
+  "label": "Maintenance - Dashboard",
+  "menu": "Account Management > Vehicles > Maintenance > Dashboard",
+  "group": "Account Management",
+  "nav": "NAV-44-vehicle-maint-dashboard.png"
+ },
+ {
+  "id": "vehicle-maint-manage-tasks",
+  "label": "Maintenance - Manage Tasks",
+  "menu": "Account Management > Vehicles > Maintenance > Manage Tasks",
+  "group": "Account Management",
+  "nav": "NAV-45-vehicle-maint-manage-tasks.png"
+ },
+ {
+  "id": "vehicle-maint-recurring-tasks",
+  "label": "Maintenance - Recurring Tasks",
+  "menu": "Account Management > Vehicles > Maintenance > Recurring Tasks",
+  "group": "Account Management",
+  "nav": "NAV-46-vehicle-maint-recurring-tasks.png"
+ },
+ {
+  "id": "vehicle-maint-device-mgmt",
+  "label": "Maintenance - Device Mgmt",
+  "menu": "Account Management > Vehicles > Maintenance > Device Mgmt",
+  "group": "Account Management",
+  "nav": "NAV-47-vehicle-maint-device-mgmt.png"
+ },
+ {
+  "id": "vehicle-maint-rights",
+  "label": "Maintenance - Rights",
+  "menu": "Account Management > Vehicles > Maintenance > Rights",
+  "group": "Account Management",
+  "nav": "NAV-48-vehicle-maint-rights.png"
+ },
+ {
+  "id": "vehicle-maint-service-provider",
+  "label": "Maintenance - Service Provider",
+  "menu": "Account Management > Vehicles > Maintenance > Service Provider",
+  "group": "Account Management",
+  "nav": "NAV-49-vehicle-maint-service-provider.png"
+ },
+ {
+  "id": "vehicle-maint-task-category",
+  "label": "Maintenance - Task Category",
+  "menu": "Account Management > Vehicles > Maintenance > Task Category",
+  "group": "Account Management",
+  "nav": "NAV-50-vehicle-maint-task-category.png"
+ },
+ {
+  "id": "vehicle-maint-task-type",
+  "label": "Maintenance - Task Type",
+  "menu": "Account Management > Vehicles > Maintenance > Task Type",
+  "group": "Account Management",
+  "nav": "NAV-51-vehicle-maint-task-type.png"
+ },
+ {
+  "id": "vehicle-maint-settings",
+  "label": "Maintenance - Settings",
+  "menu": "Account Management > Vehicles > Maintenance > Settings",
+  "group": "Account Management",
+  "nav": "NAV-52-vehicle-maint-settings.png"
+ },
+ {
+  "id": "vehicle-maint-tracking",
+  "label": "Maintenance - Tracking",
+  "menu": "Account Management > Vehicles > Maintenance > Tracking",
+  "group": "Account Management",
+  "nav": "NAV-53-vehicle-maint-tracking.png"
+ },
+ {
+  "id": "vehicle-maint-new-report",
+  "label": "Maintenance - New Report",
+  "menu": "Account Management > Vehicles > Maintenance > New Report",
+  "group": "Account Management",
+  "nav": "NAV-54-vehicle-maint-new-report.png"
+ },
+ {
+  "id": "vehicle-maint-my-reports",
+  "label": "Maintenance - My Reports",
+  "menu": "Account Management > Vehicles > Maintenance > My Reports",
+  "group": "Account Management",
+  "nav": "NAV-55-vehicle-maint-my-reports.png"
+ },
+ {
+  "id": "marketplace",
+  "label": "Marketplace",
+  "menu": "Configuration > Marketplace",
+  "group": "Configuration",
+  "nav": "NAV-56-marketplace.png"
+ },
+ {
+  "id": "security-policies",
+  "label": "Security Policies",
+  "menu": "Configuration > Security Policies",
+  "group": "Configuration",
+  "nav": "NAV-57-security-policies.png"
+ },
+ {
+  "id": "zip-code",
+  "label": "Zip Code",
+  "menu": "Configuration > Zip Code",
+  "group": "Configuration",
+  "nav": "NAV-58-zip-code.png"
+ },
+ {
+  "id": "user-rights",
+  "label": "User Rights",
+  "menu": "Configuration > User Rights",
+  "group": "Configuration",
+  "nav": "NAV-59-user-rights.png"
+ },
+ {
+  "id": "admin-settings",
+  "label": "Admin Settings",
+  "menu": "Configuration > Portal Settings > Admin Settings",
+  "group": "Configuration",
+  "nav": "NAV-60-admin-settings.png"
+ },
+ {
+  "id": "staff-mobile-home",
+  "label": "Staff Mobile - Home",
+  "menu": "Configuration > Portal Settings > Staff Mobile Settings > Home",
+  "group": "Configuration",
+  "nav": "NAV-61-staff-mobile-home.png"
+ },
+ {
+  "id": "staff-mobile-global-settings",
+  "label": "Staff Mobile - Global Settings",
+  "menu": "Configuration > Portal Settings > Staff Mobile Settings > Global Settings",
+  "group": "Configuration",
+  "nav": "NAV-62-staff-mobile-global-settings.png"
+ },
+ {
+  "id": "staff-mobile-scheduler-settings",
+  "label": "Staff Mobile - Scheduler Settings",
+  "menu": "Configuration > Portal Settings > Staff Mobile Settings > Scheduler Settings",
+  "group": "Configuration",
+  "nav": "NAV-63-staff-mobile-scheduler-settings.png"
+ },
+ {
+  "id": "staff-mobile-student-profile",
+  "label": "Staff Mobile - Student Profile",
+  "menu": "Configuration > Portal Settings > Staff Mobile Settings > Student Profile",
+  "group": "Configuration",
+  "nav": "NAV-64-staff-mobile-student-profile.png"
+ },
+ {
+  "id": "staff-mobile-staff-appt-list-settings",
+  "label": "Staff Mobile - Staff Appt List Settings",
+  "menu": "Configuration > Portal Settings > Staff Mobile Settings > Staff Appt List Settings",
+  "group": "Configuration",
+  "nav": "NAV-65-staff-mobile-staff-appt-list-settings.png"
+ },
+ {
+  "id": "staff-mobile-my-profile",
+  "label": "Staff Mobile - My Profile",
+  "menu": "Configuration > Portal Settings > Staff Mobile Settings > My Profile",
+  "group": "Configuration",
+  "nav": "NAV-66-staff-mobile-my-profile.png"
+ },
+ {
+  "id": "oe-settings",
+  "label": "OE Settings",
+  "menu": "Configuration > Portal Settings > OE Settings",
+  "group": "Configuration",
+  "nav": "NAV-67-oe-settings.png"
+ },
+ {
+  "id": "ai-features",
+  "label": "AI Features",
+  "menu": "AI > AI Features",
+  "group": "AI",
+  "nav": "NAV-68-ai-features.png"
+ },
+ {
+  "id": "ai-calling",
+  "label": "AI Calling",
+  "menu": "AI > AI Calling",
+  "group": "AI",
+  "nav": "NAV-69-ai-calling.png"
+ },
+ {
+  "id": "invoicing",
+  "label": "Invoicing",
+  "menu": "Invoice > Invoicing",
+  "group": "Invoice",
+  "nav": "NAV-70-invoicing.png"
+ },
+ {
+  "id": "dss-invoicing",
+  "label": "DSS Invoicing",
+  "menu": "Invoice > DSS Invoicing",
+  "group": "Invoice",
+  "nav": "NAV-71-dss-invoicing.png"
+ },
+ {
+  "id": "single-location-scheduler",
+  "label": "Single Location Scheduler",
+  "menu": "Scheduling > Single Location",
+  "group": "Scheduling",
+  "nav": "NAV-72-single-location-scheduler.png"
+ },
+ {
+  "id": "multi-vehicle-scheduler",
+  "label": "Multi Vehicle Scheduler",
+  "menu": "Scheduling > Multi Vehicle",
+  "group": "Scheduling",
+  "nav": "NAV-73-multi-vehicle-scheduler.png"
+ },
+ {
+  "id": "corporate-time-off",
+  "label": "Corporate Time Off",
+  "menu": "Scheduling > Corporate Time Off",
+  "group": "Scheduling",
+  "nav": "NAV-74-corporate-time-off.png"
+ },
+ {
+  "id": "staff-appointment-list",
+  "label": "Staff Appointment List",
+  "menu": "Scheduling > Staff Appointment List",
+  "group": "Scheduling",
+  "nav": "NAV-75-staff-appointment-list.png"
+ }
+]
