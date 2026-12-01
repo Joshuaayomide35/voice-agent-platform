@@ -70,8 +70,14 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   const sameSite = env.cookieSameSite || "Lax";
   const setCookie = (value, maxAge) => COOKIE + "=" + value + "; Path=/; HttpOnly; SameSite=" + sameSite + "; Max-Age=" + maxAge + (secureCookie || sameSite === "None" ? "; Secure" : "");
   // The admin app's own address when it is not served from here (Vercel preview).
-  const appOrigins = new Set(env.corsOrigins || []);
-  const allowedAppOrigin = (origin) => { try { return appOrigins.has(new URL(origin).origin); } catch (_) { return false; } };
+  // Entries may use * for part of one host label, e.g. https://app-*-team.vercel.app
+  const appOrigins = (env.corsOrigins || []).map((o) => o.includes("*")
+    ? new RegExp("^" + o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]*") + "$", "i")
+    : o.toLowerCase());
+  const allowedAppOrigin = (origin) => {
+    let o; try { o = new URL(origin).origin; } catch (_) { return false; }
+    return appOrigins.some((a) => (typeof a === "string" ? a === o.toLowerCase() : a.test(o)));
+  };
   function readBody(req) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
