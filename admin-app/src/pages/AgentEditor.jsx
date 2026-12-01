@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, History, Play, Square, Cpu, AudioLines, Languages, Gauge, Clock, Wrench, Copy, Check } from "lucide-react";
+import { ArrowLeft, History, Play, Square, Cpu, AudioLines, Languages, Gauge, Clock, Wrench, Copy, Check, PhoneForwarded, Plus, Trash2 } from "lucide-react";
 import { get, patch, post, formatTime, fetchApi } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { TYPE_LABEL, LANGUAGES, TOOL_INFO, cap } from "@/lib/agents";
@@ -18,7 +18,8 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import { Status, Tag } from "@/components/ui/status";
 import TestAgent from "@/components/TestAgent";
 
-const FIELDS = ["name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools"];
+const FIELDS = ["name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
+  "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message"];
 const pick = (a) => Object.fromEntries(FIELDS.map((k) => [k, a[k]]));
 
 export default function AgentEditor() {
@@ -35,6 +36,8 @@ export default function AgentEditor() {
   const [rollback, setRollback] = useState(null);
   const [testing, setTesting] = useState(false);
   const [flash, setFlash] = useState("");
+  const [peers, setPeers] = useState([]);
+  useEffect(() => { get(`/schools/${me.schoolId}/agents`).then((r) => setPeers(r.agents.filter((a) => a.id !== id && a.type !== "in_app_assistant"))).catch(() => {}); }, [id]); // eslint-disable-line
 
   useEffect(() => {
     get(P).then((r) => { setSaved(r.agent); setDraft(pick(r.agent)); setVersions(r.versions); }).catch(setError);
@@ -232,6 +235,36 @@ export default function AgentEditor() {
                 <p className="mt-1.5 text-xs text-zinc-500">The agent asks for a clear yes before booking or changing anything.</p>
               </AccordionContent>
             </AccordionItem>
+
+            {saved.type !== "in_app_assistant" && (
+              <AccordionItem value="phone" className="border-b-0 border-t">
+                <AccordionTrigger icon={PhoneForwarded}>Phone & transfers</AccordionTrigger>
+                <AccordionContent className="space-y-4">
+                  <Field label="Transfer to a person" id="tn">
+                    <Input id="tn" className="num" disabled={ro} placeholder="+15551234567" value={draft.transfer_number || ""} onChange={(e) => set("transfer_number", e.target.value)} />
+                    <p className="mt-1 text-xs text-zinc-500">Rings this number when the caller asks for a person. If nobody answers, the agent takes a message and the call is flagged for a callback. Needs the Transfer permission.</p>
+                  </Field>
+                  <div>
+                    <Label>Hand calls to other agents</Label>
+                    <div className="mt-1.5 divide-y divide-zinc-200 rounded-md border border-zinc-200">
+                      {peers.map((a) => (
+                        <label key={a.id} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm">
+                          <span>{a.name} <span className="text-xs text-zinc-500">{TYPE_LABEL[a.type]}</span></span>
+                          <Switch checked={(draft.transfer_agent_ids || []).includes(a.id)} disabled={ro} aria-label={`Hand calls to ${a.name}`}
+                            onCheckedChange={(v) => set("transfer_agent_ids", v ? [...(draft.transfer_agent_ids || []), a.id] : (draft.transfer_agent_ids || []).filter((x) => x !== a.id))} />
+                        </label>
+                      ))}
+                      {!peers.length && <p className="px-3 py-2 text-xs text-zinc-500">No other agents in this school yet.</p>}
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-500">The caller stays on the line; the other agent's instructions, voice and knowledge take over.</p>
+                  </div>
+                  <Field label="Voicemail message (campaigns)" id="vm">
+                    <Textarea id="vm" rows={2} maxLength={400} disabled={ro} value={draft.voicemail_message || ""} onChange={(e) => set("voicemail_message", e.target.value)} placeholder="Hi, this is {{school_name}} about your lesson. Please call us back." />
+                  </Field>
+                  <Webhooks list={draft.webhooks || []} ro={ro} onChange={(v) => set("webhooks", v)} />
+                </AccordionContent>
+              </AccordionItem>
+            )}
           </Accordion>
         </aside>
       </div>
@@ -268,6 +301,34 @@ function MetaRow({ agent }) {
       <button className="num inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-zinc-600 hover:text-zinc-900" onClick={async () => { try { await navigator.clipboard.writeText(agent.id); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch (_) {} }}>
         {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}ID
       </button>
+    </div>
+  );
+}
+
+// Lookup webhooks (n8n, Make, a CRM): the agent calls them during phone calls with the parameters below.
+function Webhooks({ list, ro, onChange }) {
+  const up = (i, k, v) => onChange(list.map((w, j) => (j === i ? { ...w, [k]: v } : w)));
+  return (
+    <div>
+      <div className="flex items-center justify-between"><Label>Lookup webhooks</Label>
+        {!ro && list.length < 8 && <Button type="button" variant="ghost" size="sm" onClick={() => onChange([...list, { name: "", url: "", description: "", params: [] }])}><Plus />Add</Button>}
+      </div>
+      <p className="mb-1.5 text-xs text-zinc-500">For example your n8n availability or student lookup. The agent sends the parameters as JSON and reads the answer. Needs the Look up permission.</p>
+      <div className="space-y-2">
+        {list.map((w, i) => (
+          <div key={i} className="space-y-2 rounded-md border border-zinc-200 p-2.5">
+            <div className="flex gap-2">
+              <Input className="num" aria-label="Tool name" placeholder="lookup_student" disabled={ro} value={w.name} onChange={(e) => up(i, "name", e.target.value)} />
+              {!ro && <Button type="button" variant="ghost" size="icon" aria-label="Remove webhook" onClick={() => onChange(list.filter((_, j) => j !== i))}><Trash2 /></Button>}
+            </div>
+            <Input className="num" aria-label="Webhook URL" placeholder="https://n8n.example.com/webhook/student" disabled={ro} value={w.url} onChange={(e) => up(i, "url", e.target.value)} />
+            <Input aria-label="When to use it" placeholder="Find a student by phone number or name" disabled={ro} value={w.description} onChange={(e) => up(i, "description", e.target.value)} />
+            <Input className="num" aria-label="Parameters" placeholder="Parameters, comma separated: phone, name" disabled={ro}
+              value={(w.params || []).map((p) => p.name).join(", ")}
+              onChange={(e) => up(i, "params", e.target.value.split(",").map((x) => x.trim()).filter(Boolean).map((n) => ({ name: n, description: "", required: false })))} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

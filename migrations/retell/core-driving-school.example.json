@@ -1,0 +1,40 @@
+{
+  "_help": "Copy to core-driving-school.json, fill it in from Retell, then run: node scripts/retell-import.js migrations/retell/core-driving-school.json (add --dry-run first). Safe to run again: it updates the same agent.",
+  "school": { "crm_school_id": "PUT-CORE-CRM-SCHOOL-ID", "name": "Core Driving School" },
+  "agent": {
+    "name": "Core Front Desk (from Retell)",
+    "type": "all_in_one",
+    "provider": "grok",
+    "fallback_provider": "openai",
+    "voice": "eve",
+    "openai_voice": "marin",
+    "language": "en",
+    "max_minutes": 15,
+    "greeting": "Thanks for calling {{school_name}}, this is Ava. How can I help you today?",
+    "prompt_file": "core-prompt.txt",
+    "after_hours_message": "Our office is closed right now. I can take a message and someone will call you back.",
+    "transfer_number": "",
+    "voicemail_message": "Hi, this is {{school_name}}. Please call us back when you can.",
+    "tools": { "lookup": true, "book": false, "update": false, "transfer": true, "take_message": true }
+  },
+  "webhooks": [
+    {
+      "name": "check_availability",
+      "description": "Find open lesson slots. Use before offering times.",
+      "url": "https://n8n.example.com/webhook/core-availability",
+      "params": [{ "name": "date", "description": "YYYY-MM-DD", "required": false }, { "name": "lesson_type", "description": "e.g. road test, beginner", "required": false }],
+      "secret_ref": "N8N_CORE_SECRET"
+    },
+    {
+      "name": "lookup_student",
+      "description": "Find a student by phone number or name.",
+      "url": "https://n8n.example.com/webhook/core-student",
+      "params": [{ "name": "phone", "required": false }, { "name": "name", "required": false }]
+    }
+  ],
+  "knowledge": [
+    { "file": "kb/pricing.md", "folder": "Retell" },
+    { "file": "kb/policies.md", "folder": "Retell" }
+  ],
+  "test_number": { "e164": "", "label": "Retell side-by-side test", "credential_ref": "TWILIO", "carrier_sid": "" }
+}

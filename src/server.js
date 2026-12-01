@@ -90,6 +90,7 @@ function createService(overrides = {}) {
   // Multi-school platform: /platform/api/* and the React admin at /app/.
   const platform = createPlatform({
     env, publicDir: env.publicDir, store: overrides.platformStore, testTokens, config, openUpstream,
+    telephonyDeps: { providers, voices: voiceDeps, kb, fetchImpl: overrides.fetchImpl, carriers: overrides.carriers, summarizeCall: overrides.summarizeCall, now: overrides.now },
     voices: { list: (force) => voices.list({ apiBase: env.xaiApiBase, apiKey: env.xaiKey, fetchImpl: overrides.fetchImpl, force }) },
     // CRM single sign-on uses the same signed RS256 token as Nicky (never the test tokens).
     verifySso: (token) => { if (peekIssuer(token) === TEST_ISSUER) throw Object.assign(new Error("test_token"), { code: "invalid_token" }); return verifyCrm(token); },
@@ -190,6 +191,8 @@ function createService(overrides = {}) {
 
   server.on("upgrade", (req, socket, head) => {
     const url = (req.url || "/").split("?")[0];
+    // Phone audio from the carrier (Twilio Media Streams). Checked by signed call id, not by Origin.
+    if (url === "/twilio/stream" && platform.telephony) return platform.telephony.handleUpgrade(req, socket, head);
     if (url !== env.wsPath) { socket.write("HTTP/1.1 404 Not Found\r\n\r\n"); return socket.destroy(); }
     const origin = req.headers.origin || "";
     if (!originAllowed(req, origin)) {
@@ -236,6 +239,7 @@ function createService(overrides = {}) {
 
   async function close() {
     clearInterval(heartbeat);
+    if (platform.telephony) platform.telephony.stopWorker();
     if (purgeTimer) clearInterval(purgeTimer);
     const ending = [...sessions];
     for (const s of ending) s.end("server_shutdown");
@@ -272,6 +276,8 @@ function main() {
     log.warn("history_off", { note: "DATABASE_URL is not set, chat history is not saved" });
   }
   svc.server.listen(env.port, env.host, () => log.info("listening", { host: env.host, port: env.port, path: env.wsPath }));
+  // Outbound campaigns: background worker on the database job queue (CAMPAIGN_WORKER=0 turns it off).
+  if (svc.platform.telephony && process.env.CAMPAIGN_WORKER !== "0") svc.platform.telephony.startWorker(Number(process.env.CAMPAIGN_WORKER_MS) || 15000);
   voices.list({ apiBase: env.xaiApiBase, apiKey: env.xaiKey }).then((c) => {
     const s = config.globalSettings();
     if (c.ids) log.info("voices_loaded", { count: c.ids.length, configured: s.voice, available: c.ids.includes(s.voice) });

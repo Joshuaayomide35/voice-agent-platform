@@ -8,6 +8,7 @@ const { hashPassword, verifyPassword } = require("../admin");
 const { contextFrom, access, requireSuper } = require("./tenancy");
 const { createStore, isUuid, FEATURES } = require("./store");
 const { createAgentsApi } = require("./agents-api");
+const { createTelephony } = require("./telephony");
 const { createRuntime } = require("./runtime");
 
 const SESSION_HOURS = 12;
@@ -47,7 +48,7 @@ function cleanTimezone(tz) {
   return t;
 }
 
-function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, config, voices, openUpstream }) {
+function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, config, voices, openUpstream, telephonyDeps = {} }) {
   store = store !== undefined ? store : createStore({ connectionString: env.databaseUrl, poolMax: env.dbPoolMax });
   const enabled = !!store;
   const secureCookie = process.env.ADMIN_COOKIE_SECURE !== "0";
@@ -247,6 +248,8 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
 
   const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env }) : null;
   const runtime = store ? createRuntime({ store }) : null;
+  // Phase 3: phone numbers, calls, transfers and campaigns.
+  const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now }) : null;
 
   // ---------- routes ----------
   async function api(req, res, url, raw, ctx) {
@@ -377,6 +380,10 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
         const r = await agentsApi.school(req, res, sid, parts.slice(2), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af));
         if (r !== null) return r;
       }
+      if (sub === "phone-numbers" || sub === "calls" || sub === "campaigns") {
+        const r = await telephony.school(req, res, sid, parts.slice(2), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af), { send, readBody });
+        if (r !== null) return r;
+      }
 
       if (!sub && m === "GET") { const s = await store.school.get(sid); return s ? send(res, 200, { school: s }) : send(res, 404, { error: "not_found" }); }
       if (!sub && m === "PATCH") {
@@ -497,7 +504,12 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     return true;
   }
 
-  return { handle, enabled, store, runtime, agentsApi, purge: () => store && store.sessions.purge() };
+  // Carrier webhooks (/twilio/*, /openai/sip) come before the app routes.
+  function handleAll(req, res) {
+    if (telephony && telephony.handle(req, res)) return true;
+    return handle(req, res);
+  }
+  return { handle: handleAll, enabled, store, runtime, agentsApi, telephony, purge: () => store && store.sessions.purge() };
 }
 
 module.exports = { createPlatform };

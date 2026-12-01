@@ -16,6 +16,9 @@ import Upcoming from "@/pages/Upcoming";
 import Agents from "@/pages/Agents";
 import AgentEditor from "@/pages/AgentEditor";
 import Knowledge from "@/pages/Knowledge";
+import PhoneNumbers from "@/pages/PhoneNumbers";
+import Calls from "@/pages/Calls";
+import Campaigns, { CampaignDetail } from "@/pages/Campaigns";
 
 function Home() {
   const { me } = useSession();
@@ -50,6 +53,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="agents" element={<SchoolOnly><Agents /></SchoolOnly>} />
             <Route path="agents/:id" element={<SchoolOnly><AgentEditor /></SchoolOnly>} />
             <Route path="knowledge" element={<SchoolOnly><Knowledge /></SchoolOnly>} />
+            <Route path="phone-numbers" element={<SchoolOnly><PhoneNumbers /></SchoolOnly>} />
+            <Route path="calls" element={<SchoolOnly><Calls /></SchoolOnly>} />
+            <Route path="campaigns" element={<SchoolOnly><Campaigns /></SchoolOnly>} />
+            <Route path="campaigns/:id" element={<SchoolOnly><CampaignDetail /></SchoolOnly>} />
             <Route path=":section" element={<SchoolOnly><Upcoming /></SchoolOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

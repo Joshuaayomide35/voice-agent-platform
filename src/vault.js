@@ -18,7 +18,9 @@
 // The identity needs the "Key Vault Secrets User" role (or a Get-secret access policy).
 const log = require("./log");
 
-const DEFAULT_SECRETS = ["XAI_API_KEY", "OPENAI_API_KEY", "DATABASE_URL", "ADMIN_USER", "ADMIN_PASSWORD_HASH", "XAI_TOKEN_CODE"];
+const DEFAULT_SECRETS = ["XAI_API_KEY", "OPENAI_API_KEY", "DATABASE_URL", "ADMIN_USER", "ADMIN_PASSWORD_HASH", "XAI_TOKEN_CODE",
+  // Phase 3 telephony (a missing secret is skipped)
+  "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TELEPHONY_SECRET", "OPENAI_WEBHOOK_SECRET"];
 const SCOPE = "https://vault.azure.net";
 const API = "7.4";
 

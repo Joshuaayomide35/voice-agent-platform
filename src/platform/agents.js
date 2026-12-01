@@ -17,12 +17,16 @@ const TYPES = ["sales", "service", "onboarding", "reminders", "all_in_one", "in_
 const TOOLS = ["lookup", "book", "update", "transfer", "take_message"];
 const DEFAULT_TOOLS = { lookup: true, book: false, update: false, transfer: false, take_message: true };
 // Fields that belong to a version (status is not versioned: pausing is not an edit).
-const VERSIONED = ["name", "type", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools"];
-const AGENT_COLS = "id, school_id, name, type, status, provider, fallback_provider, voice, openai_voice, language, speed::float AS speed, max_minutes, greeting, instructions, working_hours, after_hours_message, tools, version, created_at, updated_at";
+// Phase 3 phone fields: transfer_number, transfer_agent_ids, webhooks, voicemail_message.
+const VERSIONED = ["name", "type", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
+  "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message"];
+const JSON_COLS = new Set(["tools", "working_hours", "transfer_agent_ids", "webhooks"]);
+const PHONE_DEFAULTS = { transfer_number: "", transfer_agent_ids: [], webhooks: [], voicemail_message: "" };
+const AGENT_COLS = "id, school_id, name, type, status, provider, fallback_provider, voice, openai_voice, language, speed::float AS speed, max_minutes, greeting, instructions, working_hours, after_hours_message, tools, transfer_number, transfer_agent_ids, webhooks, voicemail_message, version, created_at, updated_at";
 
 const tools = (t) => { const o = { ...DEFAULT_TOOLS }; if (t && typeof t === "object") for (const k of TOOLS) if (k in t) o[k] = !!t[k]; return o; };
 const row = (r) => r && { ...r, tools: tools(r.tools) };
-const snapshotOf = (a) => { const s = {}; for (const k of VERSIONED) s[k] = a[k] === undefined ? null : a[k]; s.tools = tools(s.tools); return s; };
+const snapshotOf = (a) => { const s = {}; for (const k of VERSIONED) s[k] = a[k] === undefined || (a[k] === null && k in PHONE_DEFAULTS) ? (k in PHONE_DEFAULTS ? PHONE_DEFAULTS[k] : null) : a[k]; s.tools = tools(s.tools); return s; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const titleOf = (content, name) => { const h = /^#\s+(.+)$/m.exec(content || ""); return (h ? h[1] : String(name || "").replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")).trim().slice(0, 200); };
 
@@ -47,7 +51,7 @@ function agentStore(q) {
       const id = crypto.randomUUID();
       const a = { ...input, tools: tools(input.tools) };
       const cols = ["id", "school_id", "created_by", ...VERSIONED.filter((k) => a[k] !== undefined)];
-      const vals = [id, mustSchool(schoolId), user ? user.id : null, ...VERSIONED.filter((k) => a[k] !== undefined).map((k) => (k === "tools" || k === "working_hours" ? JSON.stringify(a[k]) : a[k]))];
+      const vals = [id, mustSchool(schoolId), user ? user.id : null, ...VERSIONED.filter((k) => a[k] !== undefined).map((k) => (JSON_COLS.has(k) ? JSON.stringify(a[k]) : a[k]))];
       const r = await q(`INSERT INTO platform.agents (${cols.join(", ")}) VALUES (${cols.map((_, i) => "$" + (i + 1)).join(", ")}) RETURNING ${AGENT_COLS}`, vals);
       const created = row(r.rows[0]);
       await addVersion(schoolId, created, 1, input.note || "Created", user);
@@ -58,11 +62,11 @@ function agentStore(q) {
       const cur = await agents.get(schoolId, agentId);
       if (!cur) return null;
       const next = { ...snapshotOf(cur) };
-      for (const k of VERSIONED) if (patch[k] !== undefined) next[k] = k === "tools" ? tools(patch[k]) : patch[k];
+      for (const k of VERSIONED) if (patch[k] !== undefined && !(patch[k] === null && k in PHONE_DEFAULTS)) next[k] = k === "tools" ? tools(patch[k]) : patch[k];
       if (same(next, snapshotOf(cur))) return { agent: cur, changed: false };
       const version = cur.version + 1;
       const sets = VERSIONED.map((k, i) => `${k} = $${i + 3}`).join(", ");
-      const vals = VERSIONED.map((k) => (k === "tools" || k === "working_hours" ? (next[k] == null ? null : JSON.stringify(next[k])) : next[k]));
+      const vals = VERSIONED.map((k) => (JSON_COLS.has(k) ? (next[k] == null ? null : JSON.stringify(next[k])) : next[k]));
       const r = await q(`UPDATE platform.agents SET ${sets}, version = ${version}, updated_at = now() WHERE school_id = $1 AND id = $2 RETURNING ${AGENT_COLS}`, [schoolId, agentId, ...vals]);
       const agent = row(r.rows[0]);
       await addVersion(schoolId, agent, version, note || "", user);

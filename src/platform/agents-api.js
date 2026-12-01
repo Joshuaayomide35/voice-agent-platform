@@ -44,6 +44,25 @@ function cleanHours(h) {
   return out;
 }
 
+const E164 = /^\+[1-9]\d{6,14}$/;
+// Lookup webhooks the agent can call during calls (n8n, Make, Zapier, a CRM).
+// HTTPS only, no local or private addresses.
+function cleanWebhooks(list) {
+  if (!Array.isArray(list)) throw bad(400, "Webhooks must be a list.");
+  if (list.length > 8) throw bad(400, "At most 8 webhooks per agent.");
+  return list.map((w, i) => {
+    const name = str(w && w.name, 40).toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!/^[a-z][a-z0-9_]{1,39}$/.test(name)) throw bad(400, `Webhook ${i + 1}: give it a short name like lookup_student.`);
+    const url = str(w && w.url, 500);
+    let u; try { u = new URL(url); } catch (_) { throw bad(400, `Webhook ${name}: the URL is not valid.`); }
+    if (u.protocol !== "https:" || /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[)/i.test(u.hostname) || /\.(local|internal)$/i.test(u.hostname)) throw bad(400, `Webhook ${name}: use a public https:// address.`);
+    const params = (Array.isArray(w.params) ? w.params : []).slice(0, 10).map((p) => ({
+      name: str(p && p.name, 40).replace(/[^A-Za-z0-9_]/g, ""), description: str(p && p.description, 200), required: !!(p && p.required),
+    })).filter((p) => p.name);
+    return { name, description: str(w.description, 400) || `Look something up with ${name}.`, url: u.toString(), params, secret_ref: /^[A-Z][A-Z0-9_]{0,60}$/.test(String(w.secret_ref || "")) ? w.secret_ref : "" };
+  });
+}
+
 // Validates the editable agent fields that are present.
 function agentInput(b, { partial }) {
   const o = {};
@@ -62,6 +81,14 @@ function agentInput(b, { partial }) {
   if (has("working_hours")) o.working_hours = cleanHours(b.working_hours);
   if (has("after_hours_message")) o.after_hours_message = String(b.after_hours_message || "").slice(0, 400);
   if (has("tools")) { const t = {}; for (const k of TOOLS) t[k] = !!(b.tools && b.tools[k]); o.tools = t; }
+  // Phone (Phase 3)
+  if (has("transfer_number")) { o.transfer_number = str(b.transfer_number, 20).replace(/[\s().-]/g, ""); if (o.transfer_number && !E164.test(o.transfer_number)) throw bad(400, "Transfer number must be in international format, like +15551234567."); }
+  if (has("transfer_agent_ids")) {
+    if (!Array.isArray(b.transfer_agent_ids)) throw bad(400, "Pick the agents this agent can hand calls to.");
+    o.transfer_agent_ids = [...new Set(b.transfer_agent_ids.map(String))].filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 10);
+  }
+  if (has("webhooks")) o.webhooks = cleanWebhooks(b.webhooks);
+  if (has("voicemail_message")) o.voicemail_message = String(b.voicemail_message || "").slice(0, 400);
   return o;
 }
 
@@ -340,4 +367,4 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
   return { school, admin, voiceList, preview, templateList, serveMedia, ensureInApp };
 }
 
-module.exports = { createAgentsApi, agentInput };
+module.exports = { cleanWebhooks, E164, createAgentsApi, agentInput };

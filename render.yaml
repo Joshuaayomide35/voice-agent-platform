@@ -46,3 +46,12 @@ services:
         sync: false
       - key: OPENAI_API_KEY        # optional: OpenAI voices + Listen previews
         sync: false
+      # Phase 3 phone calls (optional until you have a Twilio account):
+      - key: TELEPHONY_PUBLIC_URL  # this service's own https address, for Twilio webhooks
+        value: https://nicky-platform-preview.onrender.com
+      - key: TELEPHONY_SECRET
+        generateValue: true
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false

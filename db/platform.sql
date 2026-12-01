@@ -161,3 +161,138 @@ CREATE TABLE IF NOT EXISTS platform.kb_media (
   CHECK (agent_id IS NULL OR school_id IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS kb_media_school_idx ON platform.kb_media (school_id, agent_id);
+
+-- ============================================================
+-- Phase 3: phone calls, transfers and outbound campaigns.
+-- Every row carries school_id. Carrier secrets are NOT stored here:
+-- credential_ref is the Key Vault / environment name prefix
+-- (e.g. TWILIO -> TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN).
+-- ============================================================
+
+-- Phone settings on agents (versioned with the rest of the agent).
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS transfer_number    text  NOT NULL DEFAULT '';
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS transfer_agent_ids jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS webhooks           jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS voicemail_message  text  NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS platform.phone_numbers (
+  id              uuid        PRIMARY KEY,
+  school_id       uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  e164            text        NOT NULL CHECK (e164 ~ '^\+[1-9][0-9]{6,14}$'),
+  label           text        NOT NULL DEFAULT '',
+  carrier         text        NOT NULL DEFAULT 'twilio' CHECK (carrier IN ('twilio')),
+  carrier_sid     text,
+  credential_ref  text        NOT NULL DEFAULT 'TWILIO' CHECK (credential_ref ~ '^[A-Z][A-Z0-9_]{0,40}$'),
+  audio_path      text        NOT NULL DEFAULT 'relay' CHECK (audio_path IN ('relay', 'sip_openai')),
+  agent_id        uuid        REFERENCES platform.agents (id) ON DELETE SET NULL,
+  status          text        NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+-- One number belongs to one school.
+CREATE UNIQUE INDEX IF NOT EXISTS phone_numbers_e164_idx ON platform.phone_numbers (e164);
+CREATE INDEX IF NOT EXISTS phone_numbers_school_idx ON platform.phone_numbers (school_id);
+
+CREATE TABLE IF NOT EXISTS platform.campaigns (
+  id               uuid        PRIMARY KEY,
+  school_id        uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  name             text        NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+  agent_id         uuid        REFERENCES platform.agents (id) ON DELETE SET NULL,
+  phone_number_id  uuid        REFERENCES platform.phone_numbers (id) ON DELETE SET NULL,
+  status           text        NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'paused', 'completed')),
+  schedule         jsonb       NOT NULL DEFAULT '{}'::jsonb,   -- { start_date, end_date, days: ["mon",...], window_start: "09:00", window_end: "18:00" }
+  quiet_hours      jsonb       NOT NULL DEFAULT '{}'::jsonb,   -- { start: "20:00", end: "09:00" } (may wrap midnight)
+  max_attempts     integer     NOT NULL DEFAULT 3 CHECK (max_attempts BETWEEN 1 AND 10),
+  retry_minutes    integer     NOT NULL DEFAULT 60 CHECK (retry_minutes BETWEEN 5 AND 10080),
+  retry_on         jsonb       NOT NULL DEFAULT '["no_answer","busy","failed","voicemail"]'::jsonb,
+  voicemail_action text        NOT NULL DEFAULT 'hangup' CHECK (voicemail_action IN ('hangup', 'leave_message')),
+  max_concurrent   integer     NOT NULL DEFAULT 2 CHECK (max_concurrent BETWEEN 1 AND 20),
+  created_by       uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS campaigns_school_idx ON platform.campaigns (school_id, created_at DESC);
+
+-- Campaign contacts are also the job queue: the worker claims due rows
+-- with FOR UPDATE SKIP LOCKED, so several servers never call the same person.
+CREATE TABLE IF NOT EXISTS platform.campaign_contacts (
+  id               uuid        PRIMARY KEY,
+  campaign_id      uuid        NOT NULL REFERENCES platform.campaigns (id) ON DELETE CASCADE,
+  school_id        uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  phone            text        NOT NULL CHECK (phone ~ '^\+[1-9][0-9]{6,14}$'),
+  name             text        NOT NULL DEFAULT '',
+  variables        jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  status           text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'calling', 'retry', 'done', 'failed')),
+  last_result      text,
+  attempts         integer     NOT NULL DEFAULT 0,
+  next_attempt_at  timestamptz NOT NULL DEFAULT now(),
+  last_call_id     uuid,
+  locked_at        timestamptz,
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (campaign_id, phone)
+);
+CREATE INDEX IF NOT EXISTS campaign_contacts_queue_idx ON platform.campaign_contacts (campaign_id, status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS campaign_contacts_school_idx ON platform.campaign_contacts (school_id, campaign_id);
+
+CREATE TABLE IF NOT EXISTS platform.calls (
+  id                uuid        PRIMARY KEY,
+  school_id         uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  agent_id          uuid        REFERENCES platform.agents (id) ON DELETE SET NULL,
+  agent_name        text        NOT NULL DEFAULT '',
+  phone_number_id   uuid        REFERENCES platform.phone_numbers (id) ON DELETE SET NULL,
+  campaign_id       uuid        REFERENCES platform.campaigns (id) ON DELETE SET NULL,
+  contact_id        uuid        REFERENCES platform.campaign_contacts (id) ON DELETE SET NULL,
+  channel           text        NOT NULL DEFAULT 'phone' CHECK (channel IN ('phone', 'web')),
+  direction         text        NOT NULL CHECK (direction IN ('inbound', 'outbound')),
+  from_number       text        NOT NULL DEFAULT '',
+  to_number         text        NOT NULL DEFAULT '',
+  carrier           text,
+  carrier_call_sid  text,
+  provider          text,
+  status            text        NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'ringing', 'in_progress', 'transferring', 'completed', 'no_answer', 'busy', 'failed', 'voicemail', 'canceled')),
+  end_reason        text,
+  outcome           text,
+  summary           text,
+  mood              text        CHECK (mood IS NULL OR mood IN ('happy', 'neutral', 'frustrated')),
+  mood_reason       text,
+  needs_attention   boolean     NOT NULL DEFAULT false,
+  callback_requested boolean    NOT NULL DEFAULT false,
+  after_hours       boolean     NOT NULL DEFAULT false,
+  is_test           boolean     NOT NULL DEFAULT false,
+  answered_at       timestamptz,
+  ended_at          timestamptz,
+  duration_sec      integer     NOT NULL DEFAULT 0,
+  cost_cents        numeric(10,2) NOT NULL DEFAULT 0,
+  cost_detail       jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  created_by        uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS calls_sid_idx ON platform.calls (carrier, carrier_call_sid) WHERE carrier_call_sid IS NOT NULL;
+CREATE INDEX IF NOT EXISTS calls_school_idx ON platform.calls (school_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS calls_attention_idx ON platform.calls (school_id) WHERE needs_attention;
+CREATE INDEX IF NOT EXISTS calls_campaign_idx ON platform.calls (school_id, campaign_id);
+
+CREATE TABLE IF NOT EXISTS platform.call_messages (
+  id         bigserial   PRIMARY KEY,
+  call_id    uuid        NOT NULL REFERENCES platform.calls (id) ON DELETE CASCADE,
+  school_id  uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  seq        integer     NOT NULL,
+  role       text        NOT NULL CHECK (role IN ('user', 'agent', 'system')),
+  agent_name text,
+  content    text        NOT NULL CHECK (length(content) <= 8000),
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS call_messages_call_idx ON platform.call_messages (school_id, call_id, seq);
+
+CREATE TABLE IF NOT EXISTS platform.call_actions (
+  id         bigserial   PRIMARY KEY,
+  call_id    uuid        NOT NULL REFERENCES platform.calls (id) ON DELETE CASCADE,
+  school_id  uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  kind       text        NOT NULL,   -- tool, webhook, transfer_agent, transfer_human, message, after_hours, voicemail
+  name       text        NOT NULL DEFAULT '',
+  input      jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  output     jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  ok         boolean     NOT NULL DEFAULT true,
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS call_actions_call_idx ON platform.call_actions (school_id, call_id, at);
