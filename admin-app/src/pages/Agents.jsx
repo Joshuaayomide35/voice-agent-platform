@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow, FilePlus2, LayoutTemplate } from "lucide-react";
 import { get, post, del, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
-import { TYPE_LABEL, PROVIDER_LABEL, voiceOf, cap } from "@/lib/agents";
+import { PROVIDER_LABEL, voiceOf, cap } from "@/lib/agents";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,8 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from "@/components/ui/alert-dialog";
-import { Status, Tag } from "@/components/ui/status";
+import { Tag } from "@/components/ui/status";
+import { VoiceAvatar } from "@/components/AgentControlBar";
 
 export default function Agents() {
   const nav = useNavigate();
@@ -43,8 +44,8 @@ export default function Agents() {
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead>Agent name</TableHead><TableHead>Type</TableHead><TableHead>Provider</TableHead><TableHead>Voice</TableHead>
-            <TableHead>Status</TableHead><TableHead>Version</TableHead><TableHead>Edited</TableHead><TableHead className="w-10" />
+            <TableHead>Agent name</TableHead><TableHead>Type</TableHead><TableHead>Voice</TableHead>
+            <TableHead>Phone</TableHead><TableHead>Edited</TableHead><TableHead className="w-10" />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -54,13 +55,16 @@ export default function Agents() {
                 <span className="flex items-center gap-2.5">
                   <span className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50"><Bot className="h-4 w-4 text-zinc-500" /></span>
                   <span className="font-medium">{a.name}</span>
+                  {a.status === "paused" && <Tag tone="amber">Paused</Tag>}
                 </span>
               </TableCell>
-              <TableCell className="whitespace-nowrap"><Tag>{TYPE_LABEL[a.type]}</Tag><Tag tone={a.mode === "flow" ? "violet" : "blue"} className="ml-1.5">{a.mode === "flow" ? "Flow" : "Single prompt"}</Tag></TableCell>
-              <TableCell className="text-zinc-700">{PROVIDER_LABEL[a.provider]}{a.fallback_provider !== "none" && <span className="text-zinc-400"> · {PROVIDER_LABEL[a.fallback_provider]} backup</span>}</TableCell>
-              <TableCell className="text-zinc-700">{cap(voiceOf(a))}</TableCell>
-              <TableCell>{a.status === "active" ? <Status tone="green">Active</Status> : <Status tone="amber">Paused</Status>}</TableCell>
-              <TableCell className="num text-zinc-600">v{a.version}</TableCell>
+              <TableCell className="whitespace-nowrap"><Tag tone={a.mode === "flow" ? "violet" : "blue"}>{a.mode === "flow" ? "Conversation Flow" : "Single Prompt"}</Tag></TableCell>
+              <TableCell className="whitespace-nowrap text-zinc-700"><span className="flex items-center gap-2" title={`${PROVIDER_LABEL[a.provider]} voice`}><VoiceAvatar voice={voiceOf(a)} className="h-6 w-6 text-[11px]" />{cap(voiceOf(a))}</span></TableCell>
+              <TableCell>
+                {(a.phone_numbers || []).length
+                  ? <span className="flex flex-wrap gap-1">{a.phone_numbers.map((n) => <span key={n} className="num rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs text-zinc-700">{n}</span>)}</span>
+                  : <span className="text-zinc-400">-</span>}
+              </TableCell>
               <TableCell className="num text-zinc-500">{formatTime(a.updated_at)}</TableCell>
               <TableCell onClick={(e) => e.stopPropagation()}>
                 <DropdownMenu>
@@ -77,8 +81,8 @@ export default function Agents() {
               </TableCell>
             </TableRow>
           ))}
-          {agents && !shown.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={8} className="py-10 text-center text-zinc-500">{agents.length ? "No agent matches that search." : "No agents yet. Create one from a template."}</TableCell></TableRow>}
-          {!agents && !error && <TableRow className="hover:bg-transparent"><TableCell colSpan={8} className="py-10 text-center text-zinc-500">Loading…</TableCell></TableRow>}
+          {agents && !shown.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-10 text-center text-zinc-500">{agents.length ? "No agent matches that search." : "No agents yet. Create one from a template."}</TableCell></TableRow>}
+          {!agents && !error && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-10 text-center text-zinc-500">Loading…</TableCell></TableRow>}
         </TableBody>
       </Table>
 

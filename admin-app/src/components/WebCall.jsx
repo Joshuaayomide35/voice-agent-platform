@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Mic, MicOff, Phone, PhoneOff, Search } from "lucide-react";
-import { post } from "@/lib/api";
+import { fetchApi, post } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Status, Tag } from "@/components/ui/status";
 
@@ -10,6 +10,8 @@ import { Status, Tag } from "@/components/ui/status";
 // to our server, which searches this agent's guides only.
 
 const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const usd = (v) => (v == null ? "-" : "$" + Number(v).toFixed(Number(v) < 1 ? 4 : 2));
+const kTok = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n || 0));
 
 export default function WebCall({ schoolId, agent, dirty, draft }) {
   const P = `/schools/${schoolId}/agents/${agent.id}/web-call`;
@@ -20,10 +22,18 @@ export default function WebCall({ schoolId, agent, dirty, draft }) {
   const [kb, setKb] = useState(null);                // guides this call may read
   const [muted, setMuted] = useState(false);
   const [secs, setSecs] = useState(0);
-  const r = useRef({});                              // pc, dc, stream, audio, call, timer, ended
+  const [result, setResult] = useState(null);        // saved call: cost, tokens, latency
+  const r = useRef({});                              // pc, dc, stream, audio, call, timer, ended, usage, latencies
+  const linesRef = useRef([]);
   const end = useRef(null);
+  linesRef.current = lines;
 
-  useEffect(() => () => hangup("closed", true), []); // eslint-disable-line
+  // Leaving the page or the editor still saves the call (keepalive request).
+  useEffect(() => {
+    const away = () => hangup("closed", true);
+    window.addEventListener("pagehide", away);
+    return () => { window.removeEventListener("pagehide", away); hangup("closed", true); };
+  }, []); // eslint-disable-line
   useEffect(() => { if (end.current) end.current.scrollIntoView({ block: "nearest" }); }, [lines.length, queries.length]);
 
   const upsert = (key, role, fn) => setLines((ls) => {
@@ -33,7 +43,7 @@ export default function WebCall({ schoolId, agent, dirty, draft }) {
   });
 
   async function start() {
-    setError(""); setLines([]); setQueries([]); setSecs(0); setState("connecting");
+    setError(""); setLines([]); setQueries([]); setSecs(0); setResult(null); setState("connecting");
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (_) { setState("idle"); setError("Allow microphone access in your browser to start a web call."); return; }
@@ -47,14 +57,16 @@ export default function WebCall({ schoolId, agent, dirty, draft }) {
       pc.ontrack = (ev) => { audio.srcObject = ev.streams[0]; };
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
       const dc = pc.createDataChannel("oai-events");
-      r.current = { pc, dc, stream, audio, call, ended: false, t0: Date.now() };
+      r.current = { pc, dc, stream, audio, call, ended: false, t0: Date.now(), live: 0, usage: [], latencies: [], stoppedAt: 0 };
       dc.onopen = () => {
         setState("live");
+        r.current.live = Date.now();
         r.current.timer = setInterval(() => setSecs(Math.round((Date.now() - r.current.t0) / 1000)), 1000);
         send({ type: "response.create", response: { instructions: call.greeting ? `Start the call now by saying this, naturally: "${call.greeting}"` : "Start the call now: greet the caller as your instructions say, then wait." } });
       };
       dc.onmessage = (m) => { try { onEvent(JSON.parse(m.data)); } catch (_) {} };
-      pc.onconnectionstatechange = () => { if (["failed", "disconnected"].includes(pc.connectionState) && !r.current.ended) { setError("The connection to OpenAI dropped."); hangup("connection_lost"); } };
+      pc.onconnectionstatechange = () => { if (["failed", "disconnected", "closed"].includes(pc.connectionState) && !r.current.ended) { setError("The connection to OpenAI dropped."); hangup("connection_lost"); } };
+      dc.onclose = () => { if (!r.current.ended) hangup("connection_lost"); };
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       const res = await fetch(call.calls_url, { method: "POST", body: offer.sdp, headers: { Authorization: "Bearer " + call.client_secret, "Content-Type": "application/sdp" } });
@@ -70,11 +82,20 @@ export default function WebCall({ schoolId, agent, dirty, draft }) {
   function send(o) { const dc = r.current.dc; if (dc && dc.readyState === "open") dc.send(JSON.stringify(o)); }
 
   async function onEvent(e) {
+    const c = r.current;
     switch (e.type) {
+      // Reply latency: caller stops talking -> first agent audio.
+      case "input_audio_buffer.speech_stopped": c.stoppedAt = performance.now(); break;
+      case "input_audio_buffer.speech_started": c.stoppedAt = 0; break;
+      case "output_audio_buffer.started": case "response.output_audio.delta": case "response.output_audio_transcript.delta":
+        if (c.stoppedAt) { c.latencies.push(Math.round(performance.now() - c.stoppedAt)); c.stoppedAt = 0; }
+        if (e.type === "response.output_audio_transcript.delta") upsert("a" + e.item_id, "agent", (l) => ({ content: (l.content || "") + (e.delta || "") }));
+        break;
+      // Exact token usage; the server prices it.
+      case "response.done": if (e.response && e.response.usage) c.usage.push(e.response.usage); break;
       case "input_audio_buffer.committed": upsert("u" + e.item_id, "user", () => ({ content: "", done: false })); break;
       case "conversation.item.input_audio_transcription.delta": upsert("u" + e.item_id, "user", (l) => ({ content: (l.content || "") + (e.delta || "") })); break;
       case "conversation.item.input_audio_transcription.completed": upsert("u" + e.item_id, "user", () => ({ content: (e.transcript || "").trim() || "(inaudible)", done: true })); break;
-      case "response.output_audio_transcript.delta": upsert("a" + e.item_id, "agent", (l) => ({ content: (l.content || "") + (e.delta || "") })); break;
       case "response.output_audio_transcript.done": upsert("a" + e.item_id, "agent", () => ({ content: e.transcript || "", done: true })); break;
       case "response.function_call_arguments.done": {
         let out = { output: { error: "Tool failed." } };
@@ -91,7 +112,7 @@ export default function WebCall({ schoolId, agent, dirty, draft }) {
     }
   }
 
-  function hangup(reason = "user_ended", silent) {
+  function hangup(reason = "user_ended", leaving) {
     const c = r.current;
     if (!c.pc || c.ended) return;
     c.ended = true;
@@ -100,12 +121,23 @@ export default function WebCall({ schoolId, agent, dirty, draft }) {
     try { c.pc.close(); } catch (_) {}
     c.stream && c.stream.getTracks().forEach((t) => t.stop());
     if (c.audio) c.audio.srcObject = null;
-    if (!silent) setState("ended");
-    // Keep the test call in Calls with its transcript.
-    setLines((ls) => {
-      post(`${P}/${c.call.call_id}/end`, { reason, transcript: ls.filter((l) => l.content).map((l) => ({ role: l.role, content: l.content })) }).catch(() => {});
-      return ls;
-    });
+    // Always save the call in Calls (channel "web", Test), even if nobody spoke.
+    const body = {
+      reason,
+      seconds: c.live ? Math.round((Date.now() - c.live) / 1000) : 0,
+      transcript: linesRef.current.filter((l) => l.content).map((l) => ({ role: l.role, content: l.content })),
+      usage: c.usage, latencies: c.latencies,
+    };
+    const url = `${P}/${c.call.call_id}/end`;
+    if (leaving) {
+      // keepalive survives the page closing; it allows ~64 KB, so trim the transcript if needed.
+      let json = JSON.stringify(body);
+      while (json.length > 60000 && body.transcript.length) { body.transcript = body.transcript.slice(Math.ceil(body.transcript.length / 4)); json = JSON.stringify(body); }
+      fetchApi(url, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Platform": "1" }, body: json }).catch(() => {});
+      return;
+    }
+    setState("ended");
+    post(url, body).then((d) => setResult(d.call || null)).catch((e) => setError("The call ended but couldn't be saved: " + ((e.problems && e.problems[0]) || e.message)));
   }
 
   function mute() {
@@ -133,6 +165,15 @@ export default function WebCall({ schoolId, agent, dirty, draft }) {
           </div>
         </div>
         {dirty && <p className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs text-sky-800">Web calls use your unsaved changes. They aren't saved until you click Save.</p>}
+        {state === "ended" && result && (
+          <dl className="grid grid-cols-3 gap-3 rounded-md border border-zinc-200 px-3 py-2 text-xs">
+            <div><dt className="text-zinc-500">OpenAI credit used</dt><dd className="num mt-0.5 text-sm text-zinc-900">{usd(result.openai_cost_usd)}</dd></div>
+            <div><dt className="text-zinc-500">Tokens in / out</dt><dd className="num mt-0.5 text-sm text-zinc-900">{kTok(result.input_tokens)} / {kTok(result.output_tokens)}</dd></div>
+            <div><dt className="text-zinc-500">Avg latency</dt><dd className="num mt-0.5 text-sm text-zinc-900">{result.avg_latency_ms ? result.avg_latency_ms + " ms" : "-"}</dd></div>
+            <p className="col-span-3 text-zinc-500">Saved to Calls as a web test call.</p>
+          </dl>
+        )}
+        {state === "ended" && !result && !error && <p className="text-xs text-zinc-500">Saving the call…</p>}
         {error && <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-800" role="alert">{error}</p>}
       </div>
 

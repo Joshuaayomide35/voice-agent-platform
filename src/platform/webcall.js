@@ -10,12 +10,18 @@
 // searches ONLY the guides this agent is allowed to read (captured at start), and
 // every query is recorded so the panel can show which guides were used.
 //
-// end(): the test call is kept in Calls (channel "web", marked as a test).
+// end(): the test call is always kept in Calls (channel "web", marked as a
+// test), even when nobody spoke, then finalized like a phone call (summary,
+// mood, extraction, usage roll-up). The browser sends the raw Realtime
+// response.done usage objects; the server prices them (never a client figure).
+// A call the browser never ended (tab closed, network gone) is saved by the
+// sweeper once it expires.
 const crypto = require("crypto");
 const log = require("../log");
 const { applyAgent } = require("./runtime");
 const { fillSchool } = require("./telephony/routing");
 const { vadFor, transcriptionFor, settingsOf, redact } = require("./agent-settings");
+const pricing = require("./openai-pricing");
 
 const TTL_MS = 10 * 60 * 1000;      // a test call can run 10 minutes
 const MAX_CALLS = 200;
@@ -32,10 +38,18 @@ function langName(code) {
   try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) || code; } catch (_) { return code; }
 }
 
-function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch, config, getTel = () => null, now = () => new Date() }) {
+function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch, config, getTel = () => null, getFinalize = () => null, now = () => new Date() }) {
   const calls = new Map(); // id -> session record
   const key = () => process.env.OPENAI_API_KEY || env.openaiKey || "";
-  const sweep = () => { const t = Date.now(); for (const [id, c] of calls) if (c.expires < t - TTL_MS) calls.delete(id); while (calls.size > MAX_CALLS) calls.delete(calls.keys().next().value); };
+  const sweep = () => {
+    const t = Date.now();
+    for (const [id, c] of calls) {
+      if (!c.ended && c.expires < t) save(c, { reason: "timeout" }).catch(() => {});
+      if (c.expires < t - TTL_MS) calls.delete(id);
+    }
+    while (calls.size > MAX_CALLS) calls.delete(calls.keys().next().value);
+  };
+  const sweeper = setInterval(sweep, 60000); sweeper.unref?.();
 
   // Everything the session needs; exported for tests through start().
   async function sessionFor(agent, school) {
@@ -99,7 +113,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
     if (!r.ok) throw openaiError(r.status, data);
     const id = crypto.randomUUID();
     sweep();
-    calls.set(id, { id, schoolId: sid, agentId: agent.id, agentName: agent.name, pii: settingsOf(agent).security.pii_redaction, version: agent.version, by: actor ? actor.email : null, started: Date.now(), expires: Date.now() + TTL_MS,
+    calls.set(id, { id, schoolId: sid, agentId: agent.id, agentName: agent.name, model: sess.model, pii: settingsOf(agent).security.pii_redaction, version: agent.version, by: actor ? actor.email : null, started: Date.now(), expires: Date.now() + TTL_MS,
       kb: sess.scoped.kb, rows: sess.scoped.rows, docs: sess.docs, queries: [], ended: false });
     log.info("web_call_started", { agentId: agent.id, guides: sess.docs.length });
     return {
@@ -123,10 +137,10 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
   }
 
   // The call must belong to this school AND this agent (URL), or it doesn't exist.
-  function mustCall(sid, agentId, callId) {
+  function mustCall(sid, agentId, callId, { ending = false } = {}) {
     const c = calls.get(String(callId));
     if (!c || c.schoolId !== sid || c.agentId !== agentId) throw bad(404, "This test call has ended. Start a new one.");
-    if (Date.now() > c.expires) throw bad(410, "This test call has expired. Start a new one.");
+    if (!ending && Date.now() > c.expires) throw bad(410, "This test call has expired. Start a new one.");
     return c;
   }
 
@@ -150,24 +164,62 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
   }
 
   async function end(sid, agentId, callId, b) {
-    const c = mustCall(sid, agentId, callId);
-    if (c.ended) return { ok: true, call_id: c.savedId || null, queries: c.queries };
+    const c = mustCall(sid, agentId, callId, { ending: true });
+    const row = await save(c, b || {});
+    return { ok: true, call_id: c.savedId || null, queries: c.queries, call: row ? costView(row) : null };
+  }
+
+  // What the panel shows after hang-up.
+  const costView = (r) => ({ id: r.id, duration_sec: r.duration_sec, openai_cost_usd: r.openai_cost_usd, input_tokens: r.input_tokens, output_tokens: r.output_tokens, cached_tokens: r.cached_tokens, avg_latency_ms: r.avg_latency_ms, summary: r.summary || null });
+
+  // Save once; a second end (unload beacon after the button) gets the first result.
+  function save(c, b) {
+    if (c.saving) return c.saving;
     c.ended = true;
-    const lines = (Array.isArray(b && b.transcript) ? b.transcript : []).slice(-300)
+    c.saving = persist(c, b).catch((e) => { log.warn("web_call_save_failed", { code: e.code || e.name }); return null; });
+    return c.saving;
+  }
+
+  async function persist(c, b) {
+    const sid = c.schoolId;
+    const tel = getTel();
+    if (!tel) return null;
+    const lines = (Array.isArray(b.transcript) ? b.transcript : []).slice(-300)
       .map((l) => ({ role: l && l.role === "user" ? "user" : "agent", content: (c.pii ? redact : String)(String((l && l.content) || "").slice(0, 2000)), at: l && l.at }))
       .filter((l) => l.content.trim());
-    const tel = getTel();
-    if (tel && lines.length) {
-      try {
-        const started = new Date(c.started);
-        const row = await tel.calls.create(sid, { agent_id: agentId, agent_name: c.agentName, channel: "web", direction: "inbound", provider: "openai", status: "completed", is_test: true });
-        await tel.calls.update(sid, row.id, { end_reason: String((b && b.reason) || "user_ended").slice(0, 40), answered_at: started, ended_at: now(), duration_sec: Math.round((Date.now() - c.started) / 1000), caller_name: c.by || null, outcome: "other" });
-        for (const l of lines) await tel.calls.addMessage(sid, row.id, { role: l.role, content: l.content, agent_name: l.role === "user" ? null : c.agentName, at: l.at || undefined });
-        for (const qy of c.queries) await tel.calls.addAction(sid, row.id, { kind: "tool", name: "search_agent_knowledge", input: { query: qy.query }, output: { guides: qy.hits.map((h) => h.title) } }).catch(() => {});
-        c.savedId = row.id;
-      } catch (e) { log.warn("web_call_save_failed", { code: e.code || e.name }); }
+    const elapsed = Math.max(0, (Date.now() - c.started) / 1000);
+    const claimed = Number(b.seconds);
+    const seconds = Math.round(Number.isFinite(claimed) && claimed >= 0 && claimed <= elapsed + 5 ? claimed : elapsed);
+    // Exact credit from the reported token usage; duration x rate when there is none.
+    let usage = null;
+    for (const u of (Array.isArray(b.usage) ? b.usage : []).slice(0, 1000)) usage = pricing.addUsage(usage, u);
+    const usd = usage && usage.responses ? pricing.costFromUsage(usage, c.model) : pricing.costFromDuration(seconds, c.model);
+    const lat = (Array.isArray(b.latencies) ? b.latencies : []).map(Number).filter((x) => Number.isFinite(x) && x > 0 && x < 15000).slice(0, 500);
+    const u = usage || pricing.EMPTY();
+    const started = new Date(c.started);
+    const row = await tel.calls.create(sid, { agent_id: c.agentId, agent_name: c.agentName, channel: "web", direction: "inbound", provider: "openai", status: "in_progress", is_test: true });
+    c.savedId = row.id;
+    await tel.calls.update(sid, row.id, {
+      end_reason: String(b.reason || "user_ended").replace(/[^a-z0-9_ -]/gi, "").slice(0, 40) || "user_ended",
+      answered_at: started.toISOString(), caller_name: c.by || null,
+      openai_cost_usd: usd, input_tokens: u.input_tokens, output_tokens: u.output_tokens, cached_tokens: u.cached_tokens,
+      avg_latency_ms: lat.length ? Math.round(lat.reduce((a, x) => a + x, 0) / lat.length) : null,
+      usage_detail: usage ? { ...usage, model: c.model, source: "usage" } : { model: c.model, source: "duration" },
+    });
+    for (const l of lines) await tel.calls.addMessage(sid, row.id, { role: l.role, content: l.content, agent_name: l.role === "user" ? null : c.agentName, at: l.at || undefined });
+    for (const qy of c.queries) await tel.calls.addAction(sid, row.id, { kind: "tool", name: "search_agent_knowledge", input: { query: qy.query }, output: { guides: qy.hits.map((h) => h.title) } }).catch(() => {});
+    const endedAt = new Date(started.getTime() + seconds * 1000);
+    const fin = getFinalize();
+    const fresh = await tel.calls.get(sid, row.id);
+    let done = null;
+    if (fin) done = await fin(fresh, { status: "completed", endReason: fresh.end_reason, endedAt }).catch((e) => { log.warn("web_call_finalize_failed", { code: e.code || e.name }); return null; });
+    if (!done) {
+      // No telephony module (or it failed): still close the row with the duration and credit.
+      const { finalizeCall } = require("./telephony/finalize");
+      done = await finalizeCall({ tel, schoolId: sid, callId: row.id, status: "completed", endReason: fresh.end_reason, endedAt });
     }
-    return { ok: true, call_id: c.savedId || null, queries: c.queries };
+    log.info("web_call_saved", { agentId: c.agentId, seconds, usd });
+    return done;
   }
 
   function info(sid, agentId, callId) {
@@ -175,7 +227,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
     return { call_id: c.id, knowledge: c.docs, queries: c.queries };
   }
 
-  return { start, tool, end, info, sessionFor, TOOLS, _calls: calls };
+  return { start, tool, end, info, sessionFor, sweep, TOOLS, _calls: calls, stop: () => clearInterval(sweeper) };
 }
 
 module.exports = { createWebCalls, TOOLS };

@@ -47,6 +47,20 @@ function agentStore(q) {
       const r = await q(`SELECT ${AGENT_COLS} FROM platform.agents WHERE school_id = $1 AND id = $2`, [mustSchool(schoolId), agentId]);
       return row(r.rows[0]) || null;
     },
+    // Numbers connected to each agent: { agentId: ["+1...", ...] }.
+    async phoneNumbers(schoolId) {
+      const r = await q("SELECT agent_id, e164 FROM platform.phone_numbers WHERE school_id = $1 AND agent_id IS NOT NULL ORDER BY e164", [mustSchool(schoolId)]);
+      const out = {};
+      for (const x of r.rows) (out[x.agent_id] = out[x.agent_id] || []).push(x.e164);
+      return out;
+    },
+    // Observed reply latency of this agent's recent calls.
+    async latencyStats(schoolId, agentId) {
+      if (!isUuid(agentId)) return null;
+      const r = await q(`SELECT min(avg_latency_ms)::int AS low, max(avg_latency_ms)::int AS high, count(*)::int AS calls FROM (
+          SELECT avg_latency_ms FROM platform.calls WHERE school_id = $1 AND agent_id = $2 AND avg_latency_ms IS NOT NULL ORDER BY created_at DESC LIMIT 50) x`, [mustSchool(schoolId), agentId]);
+      return r.rows[0] && r.rows[0].calls ? r.rows[0] : null;
+    },
     async inAppAssistant(schoolId) {
       const r = await q(`SELECT ${AGENT_COLS} FROM platform.agents WHERE school_id = $1 AND type = 'in_app_assistant'`, [mustSchool(schoolId)]);
       return row(r.rows[0]) || null;

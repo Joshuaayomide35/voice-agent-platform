@@ -17,6 +17,7 @@ const { applyAgent, hoursBlock } = require("../runtime");
 const { ulawToPcm24k, pcm24kToUlaw } = require("./audio");
 const { fillSchool } = require("./routing");
 const crmTools = require("../crm/tools");
+const pricing = require("../openai-pricing");
 const { vadFor, transcriptionFor, settingsOf, redact, deliverAgentWebhook } = require("../agent-settings");
 
 const MAX_TOOL_OUTPUT = 12000;
@@ -64,6 +65,8 @@ class PhoneCall {
     this.writes = Promise.resolve();
     this.userTurns = 0; this.lastUser = "";
     this.pendingWrites = new Map();
+    // Exact OpenAI credit: response.done usage, and reply latency (caller stops -> first agent audio).
+    this.usage = null; this.latencies = []; this.stoppedAt = 0; this.sip = false;
     this.liveLog = [];              // Live Now: the transcript so far, in memory
     this.liveStarted = Date.now();
   }
@@ -278,7 +281,11 @@ class PhoneCall {
   onUpstream(data) {
     let m; try { m = JSON.parse(String(data)); } catch (_) { return; }
     switch (m.type) {
+      case "input_audio_buffer.speech_stopped":
+        this.stoppedAt = Date.now();
+        break;
       case "input_audio_buffer.speech_started":
+        this.stoppedAt = 0;
         this.touch();
         // Barge-in: drop what the caller has not heard yet.
         if (this.o.transport === "relay" && this.o.ws && this.streamSid) this.o.ws.send(this.d.carrier.media.clear(this.streamSid));
@@ -295,6 +302,7 @@ class PhoneCall {
         if (this.resp && typeof m.delta === "string") this.resp.said += m.delta;
         break;
       case "response.output_audio.delta": case "response.audio.delta":
+        if (this.stoppedAt) { const ms = Date.now() - this.stoppedAt; if (ms > 0 && ms < 15000) this.latencies.push(ms); this.stoppedAt = 0; }
         if (typeof m.delta === "string" && this.o.transport === "relay" && this.o.ws && this.streamSid) {
           const pcm = Buffer.from(m.delta, "base64");
           const ulaw = pcm24kToUlaw(pcm, this.outState);
@@ -303,6 +311,7 @@ class PhoneCall {
         }
         break;
       case "response.done": case "response.cancelled":
+        if (m.response && m.response.usage && this.provider === "openai") this.usage = pricing.addUsage(this.usage, m.response.usage);
         if (this.resp && this.resp.said) this.msg("agent", this.resp.said);
         this.resp = null;
         if (this.endAfterSpeech && this.pending.size === 0) this.hangupAfterSpeech();
@@ -542,14 +551,34 @@ class PhoneCall {
     try { if (this.o.transport === "relay" && this.o.ws && this.o.ws.readyState === 1) this.o.ws.close(); } catch (_) {}
     const transferring = this.transferring;
     log.info("phone_call_closed", { cid: this.id, reason, transferring: !!transferring });
-    this.writes.then(() => {
+    this.writes.then(() => this.saveUsage()).then(() => {
       if (!transferring && this.d.finalize) return this.d.finalize(this.call, { endReason: reason });
     }).catch(() => {}).finally(() => this.d.onEnd && this.d.onEnd(this));
   }
 
+  // The model actually billed (SIP calls use the SIP model).
+  realtimeModel() { return this.sip ? (process.env.OPENAI_SIP_MODEL || "gpt-realtime") : (this.settings && this.settings.openaiModel) || "gpt-realtime-mini"; }
+
+  // Exact OpenAI credit for this call, written before finalize prices it.
+  async saveUsage() {
+    if (this.provider !== "openai") return;
+    const model = this.realtimeModel();
+    const avg = this.latencies.length ? Math.round(this.latencies.reduce((a, b) => a + b, 0) / this.latencies.length) : null;
+    let usd, detail;
+    if (this.usage && this.usage.responses) { usd = pricing.costFromUsage(this.usage, model); detail = { ...this.usage, model, source: "usage" }; }
+    else {
+      const secs = this.call.answered_at ? Math.max(0, (Date.now() - new Date(this.call.answered_at)) / 1000) : 0;
+      usd = pricing.costFromDuration(secs, model); detail = { model, source: "duration" };
+    }
+    const u = this.usage || pricing.EMPTY();
+    await this.d.tel.calls.update(this.call.school_id, this.call.id, {
+      openai_cost_usd: usd, input_tokens: u.input_tokens, output_tokens: u.output_tokens, cached_tokens: u.cached_tokens, avg_latency_ms: avg, usage_detail: detail,
+    }).catch((e) => log.warn("phone_usage_save_failed", { cid: this.id, code: e && (e.code || e.name) }));
+  }
+
   // ---------- SIP (OpenAI direct) ----------
   async startSip() {
-    this.provider = "openai";
+    this.provider = "openai"; this.sip = true;
     this.voice = this.settings.openaiVoice;
     const cfg = this.sessionConfig().session;
     if (!this.accepted) { await this.o.control.accept(cfg); this.accepted = true; }

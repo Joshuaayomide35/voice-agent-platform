@@ -28,14 +28,17 @@ function rates(env = process.env) {
 }
 
 // The carrier bills each started minute; the voice model by the second.
-function costOf({ seconds, direction, provider, transferSeconds = 0 }, r = rates()) {
-  if (!seconds) return { cents: 0, detail: { carrier: 0, ai: 0, minutes: 0 } };
-  const carrierMin = Math.ceil(seconds / 60) + (transferSeconds ? Math.ceil(transferSeconds / 60) : 0);
+// openaiUsd: the exact OpenAI credit from token usage (replaces the per-minute AI estimate).
+// web: browser calls have no carrier leg.
+function costOf({ seconds, direction, provider, transferSeconds = 0, openaiUsd = null, web = false }, r = rates()) {
+  if (!seconds && openaiUsd == null) return { cents: 0, detail: { carrier: 0, ai: 0, minutes: 0 } };
+  const carrierMin = web ? 0 : Math.ceil(seconds / 60) + (transferSeconds ? Math.ceil(transferSeconds / 60) : 0);
   const carrier = carrierMin * (direction === "outbound" ? r.carrierOut : r.carrierIn);
   const aiSec = Math.max(0, seconds - transferSeconds);
-  const ai = (aiSec / 60) * (provider === "openai" ? r.openai : r.grok);
-  const round = (x) => Math.round(x * 100) / 100;
-  return { cents: round(carrier + ai), detail: { carrier: round(carrier), ai: round(ai), minutes: round(seconds / 60), provider: provider || null, estimate: true } };
+  const exact = openaiUsd != null && Number.isFinite(Number(openaiUsd));
+  const ai = exact ? Number(openaiUsd) * 100 : (aiSec / 60) * (provider === "openai" ? r.openai : r.grok);
+  const round = (x) => Math.round(x * 10000) / 10000;
+  return { cents: round(carrier + ai), detail: { carrier: round(carrier), ai: round(ai), minutes: Math.round((seconds / 60) * 100) / 100, provider: provider || null, estimate: !exact, ...(exact ? { openai_usd: Number(openaiUsd) } : {}) } };
 }
 
 function createCallSummarizer({ env, fetchImpl = globalThis.fetch, timeoutMs = 25000 }) {
@@ -87,7 +90,7 @@ async function finalizeCall({ tel, schoolId, callId, status, endReason, endedAt 
   const finalStatus = status || (call.status === "in_progress" || call.status === "transferring" ? "completed" : call.status);
   const seconds = call.answered_at ? Math.max(0, Math.round((new Date(endedAt) - new Date(call.answered_at)) / 1000)) : 0;
   const transferSeconds = actions.filter((a) => a.kind === "transfer_human" && a.ok !== false).reduce((s, a) => s + (Number(a.output && a.output.seconds) || 0), 0);
-  const cost = costOf({ seconds, direction: call.direction, provider: call.provider, transferSeconds }, rateTable || rates());
+  const cost = costOf({ seconds, direction: call.direction, provider: call.provider, transferSeconds, openaiUsd: call.openai_cost_usd, web: call.channel === "web" }, rateTable || rates());
 
   let ai = null;
   if (summarizeCall && messages.length) {

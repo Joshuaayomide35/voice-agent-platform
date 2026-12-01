@@ -243,6 +243,7 @@ function createService(overrides = {}) {
     if (platform.telephony) platform.telephony.stopWorker();
     if (platform.webhooks) platform.webhooks.stop();
     if (platform.usage) platform.usage.stopWorker();
+    if (platform.webCalls && platform.webCalls.stop) platform.webCalls.stop();
     if (purgeTimer) clearInterval(purgeTimer);
     const ending = [...sessions];
     for (const s of ending) s.end("server_shutdown");

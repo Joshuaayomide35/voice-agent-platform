@@ -21,6 +21,7 @@ import AgentControlBar from "@/components/AgentControlBar";
 import FlowEditor from "@/components/FlowEditor";
 import { AgentKnowledge } from "@/components/KnowledgePicker";
 import GlobalSettings from "@/components/GlobalSettings";
+import AgentDetails from "@/components/AgentDetails";
 
 const FIELDS = ["mode", "flow", "knowledge", "settings", "name", "provider", "fallback_provider", "voice", "openai_voice", "language", "speed", "max_minutes", "greeting", "instructions", "working_hours", "after_hours_message", "tools",
   "transfer_number", "transfer_agent_ids", "webhooks", "voicemail_message"];
@@ -195,7 +196,7 @@ export default function AgentEditor() {
         {editable && <Button variant="outline" size="sm" onClick={() => setTesting(true)}><Play />Test agent</Button>}
         {editable && <Button size="sm" onClick={save} disabled={!dirty || busy}>{busy ? "Saving…" : "Save"}</Button>}
       </div>
-      <MetaRow agent={saved}>
+      <MetaRow agent={saved} details={<AgentDetails schoolId={me.schoolId} agentId={id} version={saved.version} />}>
         {voiceBar}
       </MetaRow>
       {error && <div className="border-b border-zinc-200 px-4 py-2"><Problems error={error} /></div>}
@@ -258,12 +259,13 @@ export default function AgentEditor() {
 }
 
 // Control bar: model, voice and language pills (left), last edit and the agent id (right).
-function MetaRow({ agent, children }) {
+function MetaRow({ agent, children, details }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-zinc-500">
       {children}
       <div className="flex-1" />
+      {details}
       <span className="hidden sm:inline">Edited <span className="num text-zinc-800">{formatTime(agent.updated_at)}</span></span>
       <button className="num inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-zinc-600 hover:text-zinc-900" onClick={async () => { try { await navigator.clipboard.writeText(agent.id); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch (_) {} }}>
         {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}ID

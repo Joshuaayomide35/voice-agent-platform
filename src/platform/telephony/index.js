@@ -67,20 +67,22 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
   const wsBase = (base) => base.replace(/^http/, "ws");
 
   // ---------- call end ----------
-  async function finalize(call, { status, endReason } = {}) {
+  async function finalize(call, { status, endReason, endedAt } = {}) {
+    // Browser test calls: summary, cost and usage, but no school events or agent webhooks.
+    const quiet = call.channel === "web" && call.is_test;
     if (finalizing.has(call.id)) return finalizing.get(call.id);
     const p = (async () => {
       // The agent's post-call extraction fields (Global settings).
       const agentRow = call.agent_id ? await store.agents.get(call.school_id, call.agent_id).catch(() => null) : null;
       const fields = agentRow ? settingsOf(agentRow).extraction : [];
-      const done = await finalizeCall({ tel, schoolId: call.school_id, callId: call.id, status, endReason, endedAt: now(), summarizeCall: summarize, rateTable, fields });
+      const done = await finalizeCall({ tel, schoolId: call.school_id, callId: call.id, status, endReason, endedAt: endedAt || now(), summarizeCall: summarize, rateTable, fields });
       if (done && done.contact_id) await settleContact(done).catch((e) => log.warn("contact_settle_failed", { code: e.code || e.name }));
-      if (done && events) {
+      if (done && events && !quiet) {
         const pub = publicCall(done);
         await events.emit(done.school_id, "call.ended", { call: pub });
         if (done.needs_attention) await events.emit(done.school_id, "needs_attention", { call: pub });
       }
-      if (done && agentRow) {
+      if (done && agentRow && !quiet) {
         const pub = publicCall(done);
         deliverAgentWebhook({ fetchImpl, agent: agentRow, schoolId: done.school_id, event: "call.ended", data: { call: { ...pub, extracted: done.extracted || null } } }).catch(() => {});
         if (done.needs_attention) deliverAgentWebhook({ fetchImpl, agent: agentRow, schoolId: done.school_id, event: "needs_attention", data: { call: pub } }).catch(() => {});

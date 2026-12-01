@@ -53,7 +53,7 @@ function createUsage({ pool }) {
                count(*) FILTER (WHERE duration_sec > 0)::int,
                sum(duration_sec)::int,
                sum(CASE WHEN channel = 'phone' AND duration_sec > 0 THEN ceil(duration_sec / 60.0) ELSE 0 END)::int,
-               round(sum(duration_sec / 60.0 * CASE WHEN provider = 'openai' THEN $5::numeric ELSE $6::numeric END)::numeric, 3),
+               round(sum(CASE WHEN openai_cost_usd IS NOT NULL THEN openai_cost_usd * 100 ELSE duration_sec / 60.0 * CASE WHEN provider = 'openai' THEN $5::numeric ELSE $6::numeric END END)::numeric, 3),
                round(sum(CASE WHEN channel = 'phone' AND duration_sec > 0 THEN ceil(duration_sec / 60.0) * (CASE WHEN direction = 'outbound' THEN $7::numeric ELSE $8::numeric END) ELSE 0 END)::numeric, 3),
                0
         FROM (SELECT *, (created_at AT TIME ZONE $4::text)::date AS d FROM platform.calls WHERE school_id = $1) c

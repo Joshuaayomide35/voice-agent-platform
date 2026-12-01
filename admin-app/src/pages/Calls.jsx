@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Search, PhoneIncoming, PhoneOutgoing, Globe, ChevronLeft, ChevronRight, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
 import { get, patch } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
-import { OUTCOME_LABEL, END_REASON_LABEL, STATUS_LABEL, STATUS_TONE, MOOD_TONE, ACTION_LABEL, duration, dollars, shortTime } from "@/lib/phone";
+import { OUTCOME_LABEL, END_REASON_LABEL, STATUS_LABEL, STATUS_TONE, MOOD_TONE, ACTION_LABEL, duration, shortTime } from "@/lib/phone";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,11 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Status, Tag } from "@/components/ui/status";
 import TestCallDialog from "@/components/TestCallDialog";
 import FollowUps from "./FollowUps";
+
+// Call cost in dollars to a tenth of a cent (cost_cents keeps 4 decimals).
+const usd3 = (cents) => (cents == null ? "—" : "$" + (Number(cents) / 100).toFixed(3));
+const usd4 = (v) => (v == null ? "—" : "$" + Number(v).toFixed(4));
+const tok = (n) => (n == null ? "—" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
 
 const ALL = "__all";
 const rowTime = (iso) => { const d = new Date(iso); return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" }); };
@@ -52,6 +57,7 @@ function CallList({ tabs }) {
   const [q, setQ] = useState("");
   const [direction, setDirection] = useState(ALL);
   const [agent, setAgent] = useState(ALL);
+  const [channel, setChannel] = useState(ALL);
   const [attention, setAttention] = useState(false);
   const [agents, setAgents] = useState([]);
   const [open, setOpen] = useState(null);
@@ -63,11 +69,12 @@ function CallList({ tabs }) {
     if (q.trim()) qs.set("q", q.trim());
     if (direction !== ALL) qs.set("direction", direction);
     if (agent !== ALL) qs.set("agent", agent);
+    if (channel !== ALL) qs.set("channel", channel);
     if (attention) qs.set("attention", "1");
     return get(`${P}/calls?${qs}`).then((r) => { setRows(r.calls); setTotal(r.total); }).catch(setError);
   };
   useEffect(() => { get(`${P}/agents`).then((r) => setAgents(r.agents.filter((a) => a.type !== "in_app_assistant"))).catch(() => {}); }, [me.schoolId]); // eslint-disable-line
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [me.schoolId, page, q, direction, agent, attention]); // eslint-disable-line
+  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [me.schoolId, page, q, direction, agent, channel, attention]); // eslint-disable-line
   const pages = Math.max(1, Math.ceil(total / PAGE));
 
   return (
@@ -84,6 +91,10 @@ function CallList({ tabs }) {
         <Select value={direction} onValueChange={(v) => { setDirection(v); setPage(0); }}>
           <SelectTrigger className="w-40" aria-label="Direction"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value={ALL}>All directions</SelectItem><SelectItem value="inbound">Inbound</SelectItem><SelectItem value="outbound">Outbound</SelectItem></SelectContent>
+        </Select>
+        <Select value={channel} onValueChange={(v) => { setChannel(v); setPage(0); }}>
+          <SelectTrigger className="w-40" aria-label="Channel"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value={ALL}>Phone and web</SelectItem><SelectItem value="phone">Phone only</SelectItem><SelectItem value="web">Web only</SelectItem></SelectContent>
         </Select>
         <Select value={agent} onValueChange={(v) => { setAgent(v); setPage(0); }}>
           <SelectTrigger className="w-44" aria-label="Agent"><SelectValue /></SelectTrigger>
@@ -105,14 +116,14 @@ function CallList({ tabs }) {
               <TableRow key={c.id} className="cursor-pointer" onClick={() => setOpen(c)}>
                 <TableCell className="num whitespace-nowrap text-zinc-700"><span className="inline-flex items-center gap-1.5">{c.needs_attention ? <AlertCircle className="h-4 w-4 text-warning" aria-label="Needs attention" /> : <span className="w-4" />}{rowTime(c.created_at)}</span></TableCell>
                 <TableCell className="whitespace-nowrap">{c.agent_name || <span className="text-zinc-400">—</span>}</TableCell>
-                <TableCell className="whitespace-nowrap"><span className="inline-flex items-center gap-1.5 text-zinc-700" title={(c.channel === "web" ? "Web" : "Phone") + ", " + c.direction}>{c.channel === "web" ? <Globe className="h-3.5 w-3.5 text-zinc-400" /> : c.direction === "inbound" ? <PhoneIncoming className="h-3.5 w-3.5 text-zinc-400" /> : <PhoneOutgoing className="h-3.5 w-3.5 text-zinc-400" />}{c.channel === "web" ? "Web" : "Phone"}<span className="text-zinc-400">{c.direction === "inbound" ? "in" : "out"}</span></span></TableCell>
+                <TableCell className="whitespace-nowrap"><span className="inline-flex items-center gap-1.5 text-zinc-700" title={(c.channel === "web" ? "Web" : "Phone") + ", " + c.direction}>{c.channel === "web" ? <Globe className="h-3.5 w-3.5 text-zinc-400" /> : c.direction === "inbound" ? <PhoneIncoming className="h-3.5 w-3.5 text-zinc-400" /> : <PhoneOutgoing className="h-3.5 w-3.5 text-zinc-400" />}{c.channel === "web" ? "Web" : "Phone"}{c.channel !== "web" && <span className="text-zinc-400">{c.direction === "inbound" ? "in" : "out"}</span>}{c.is_test && <Tag>Test</Tag>}</span></TableCell>
                 <TableCell className="whitespace-nowrap text-zinc-700"><div className="num">{c.from_number || "—"}</div>{c.caller_name && <div className="text-xs text-zinc-500">{c.caller_name}</div>}</TableCell>
                 <TableCell className="num whitespace-nowrap text-zinc-700">{c.to_number || "—"}</TableCell>
                 <TableCell className="num text-zinc-700">{duration(c.duration_sec)}</TableCell>
                 <TableCell className="whitespace-nowrap">{c.ended_at ? <Status tone={["no_answer", "busy", "failed", "carrier_error", "transfer_failed"].includes(c.end_reason || c.status) ? "red" : "green"}>{END_REASON_LABEL[c.end_reason] || STATUS_LABEL[c.status] || c.end_reason}</Status> : <Status tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Status>}</TableCell>
                 <TableCell className="whitespace-nowrap">{c.outcome ? <Tag>{OUTCOME_LABEL[c.outcome] || c.outcome}</Tag> : <span className="text-zinc-400">—</span>}</TableCell>
                 <TableCell>{c.mood ? <Status tone={MOOD_TONE[c.mood]}>{c.mood.charAt(0).toUpperCase() + c.mood.slice(1)}</Status> : <span className="text-zinc-400">—</span>}</TableCell>
-                <TableCell className="num text-right text-zinc-700">{dollars(c.cost_cents)}</TableCell>
+                <TableCell className="num text-right font-mono text-xs text-zinc-700" title={c.openai_cost_usd != null ? `OpenAI ${usd4(c.openai_cost_usd)}` : "Estimate"}>{usd3(c.cost_cents)}</TableCell>
               </TableRow>
             ))}
             {rows && !rows.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={10} className="py-10 text-center text-zinc-500">{q || attention || direction !== ALL || agent !== ALL ? "No calls match these filters." : "No calls yet. Calls to your numbers and test calls show up here."}</TableCell></TableRow>}
@@ -153,7 +164,7 @@ export function CallSheet({ call, P, editable, onClose, onChanged }) {
                 <span className="num">{shortTime(c.created_at)}</span>
                 <span>{c.direction === "inbound" ? "Inbound" : "Outbound"} · {c.agent_name || "No agent"}</span>
                 <span className="num">{duration(c.duration_sec)}</span>
-                <span className="num">{dollars(c.cost_cents)}</span>
+                <span className="num">{usd3(c.cost_cents)}</span>
                 {c.is_test && <Tag>Test call</Tag>}
                 {c.after_hours && <Tag>After hours</Tag>}
               </div>
@@ -209,10 +220,21 @@ export function CallSheet({ call, P, editable, onClose, onChanged }) {
                   <Item label="Callback requested">{c.callback_requested ? "Yes" : "No"}</Item>
                   <Item label="Voice provider">{c.provider === "openai" ? "OpenAI" : c.provider === "grok" ? "Grok" : "—"}</Item>
                   <Item label="Duration"><span className="num">{duration(c.duration_sec)}</span></Item>
-                  <Item label="Cost (estimate)"><span className="num">{dollars(c.cost_cents)}</span>{c.cost_detail && c.cost_detail.minutes != null && <span className="num ml-1.5 text-xs text-zinc-400">carrier {dollars(c.cost_detail.carrier)} · AI {dollars(c.cost_detail.ai)}</span>}</Item>
                   <Item label="Carrier call ID"><span className="num break-all text-xs">{c.carrier_call_sid || "—"}</span></Item>
                 </dl>
                 {c.mood_reason && <p className="text-sm text-zinc-600">{c.mood_reason}</p>}
+                <section aria-label="Cost and usage" className="rounded-md border border-zinc-200">
+                  <h3 className="border-b border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-500">Cost and usage</h3>
+                  <dl className="divide-y divide-zinc-100 text-sm">
+                    <CostRow label="OpenAI Credit Used" note={c.openai_cost_usd == null ? "estimate" : c.usage_detail && c.usage_detail.source === "duration" ? "estimated from duration" : (c.usage_detail && c.usage_detail.model) || null}>
+                      {c.openai_cost_usd != null ? usd4(c.openai_cost_usd) : c.cost_detail ? usd4((c.cost_detail.ai || 0) / 100) : "—"}
+                    </CostRow>
+                    {c.channel !== "web" && <CostRow label="Telephony Cost" note="Twilio, per started minute">{c.cost_detail ? usd4((c.cost_detail.carrier || 0) / 100) : "—"}</CostRow>}
+                    <CostRow label="Total" strong>{usd4((c.cost_cents || 0) / 100)}</CostRow>
+                    <CostRow label="Tokens" note="in / out / cached">{c.input_tokens != null ? `${tok(c.input_tokens)} / ${tok(c.output_tokens)} / ${tok(c.cached_tokens)}` : "—"}</CostRow>
+                    <CostRow label="Latency" note="average reply">{c.avg_latency_ms ? `${c.avg_latency_ms} ms` : "—"}</CostRow>
+                  </dl>
+                </section>
                 {c.needs_attention && editable && (
                   <div className="flex items-center justify-between rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     <span>Someone should follow up on this call.</span>
@@ -250,4 +272,13 @@ export function CallSheet({ call, P, editable, onClose, onChanged }) {
 
 function Item({ label, children }) {
   return <div><dt className="text-xs text-zinc-500">{label}</dt><dd className="mt-0.5 text-zinc-900">{children}</dd></div>;
+}
+
+function CostRow({ label, note, strong, children }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 px-3 py-1.5">
+      <dt className="text-zinc-600">{label}{note && <span className="ml-1.5 text-xs text-zinc-400">{note}</span>}</dt>
+      <dd className={"num font-mono text-xs " + (strong ? "font-semibold text-zinc-900" : "text-zinc-800")}>{children}</dd>
+    </div>
+  );
 }

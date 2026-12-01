@@ -498,3 +498,17 @@ ALTER TABLE platform.kb_documents ADD COLUMN IF NOT EXISTS scope text GENERATED 
 ALTER TABLE platform.agents ADD COLUMN IF NOT EXISTS settings jsonb NOT NULL DEFAULT '{}'::jsonb;
 -- Post-call extraction results (the agent's extraction fields).
 ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS extracted jsonb;
+
+-- Exact OpenAI credit per call (from Realtime response.done usage), tokens and latency.
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS openai_cost_usd numeric(12,6);
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS input_tokens integer;
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS output_tokens integer;
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS cached_tokens integer;
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS avg_latency_ms integer;
+ALTER TABLE platform.calls ADD COLUMN IF NOT EXISTS usage_detail jsonb;
+-- Sub-cent precision so a $0.0274 web call isn't rounded to $0.03.
+DO $$ BEGIN
+  IF (SELECT numeric_scale FROM information_schema.columns WHERE table_schema = 'platform' AND table_name = 'calls' AND column_name = 'cost_cents') < 4 THEN
+    ALTER TABLE platform.calls ALTER COLUMN cost_cents TYPE numeric(12,4);
+  END IF;
+END $$;

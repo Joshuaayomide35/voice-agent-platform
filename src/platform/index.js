@@ -257,7 +257,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
 
   const runtime = store ? createRuntime({ store }) : null;
   // Live OpenAI web calls (Agent Editor > Test). getTel: test calls are kept in Calls.
-  const webCalls = store ? createWebCalls({ store, runtime, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch, config, getTel: () => (telephony ? telephony.tel : null), now: telephonyDeps.now || (() => new Date()) }) : null;
+  const webCalls = store ? createWebCalls({ store, runtime, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch, config, getTel: () => (telephony ? telephony.tel : null), getFinalize: () => (telephony ? telephony.finalize : null), now: telephonyDeps.now || (() => new Date()) }) : null;
   const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env, webCalls }) : null;
   // Phase 3: phone numbers, calls, transfers and campaigns.
   // Phase 4: secrets by reference, CRM connector, signed webhooks.

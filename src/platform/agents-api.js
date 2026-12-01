@@ -181,13 +181,41 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
   }
   const mediaOut = (m) => ({ ...m, url: `/kb-files/${m.id}/${m.filename}` });
 
+  // Estimates for the Agent Editor's details strip (see openai-pricing.js).
+  async function details(sid, agent) {
+    const pricing = require("./openai-pricing");
+    const { rates } = require("./telephony/finalize");
+    const school = await store.school.get(sid);
+    const nums = (await store.agents.phoneNumbers(sid))[agent.id] || [];
+    let instructions = agent.instructions || "", docs = [], model = "gpt-realtime-mini";
+    if (webCalls) { try { const s = await webCalls.sessionFor(agent, school); instructions = s.instructions; docs = s.docs; model = s.model; } catch (_) {} }
+    const toolTokens = pricing.tokensOf(JSON.stringify(webCalls ? webCalls.TOOLS : [])) + (Array.isArray(agent.tools) ? agent.tools.length * 60 : 0);
+    const promptTokens = pricing.tokensOf(instructions) + toolTokens;
+    const r = rates();
+    const carrier = nums.length ? r.carrierIn : 0;
+    const per = pricing.estimatePerMinute({ model, promptTokens, carrierCentsPerMin: carrier });
+    const lat = pricing.estimateLatency({ model, phone: nums.length > 0, knowledge: docs.length > 0 });
+    const seen = await store.agents.latencyStats(sid, agent.id).catch(() => null);
+    const kbBudget = docs.length ? 1100 : 0;      // up to 4 guide snippets per lookup
+    return {
+      model, tier: per.tier, rates: per.rates, phone_numbers: nums,
+      cost: { low: per.low, high: per.high, carrier_cents_per_min: carrier, phone: nums.length > 0 },
+      latency: { low: lat.low, high: lat.high, observed: seen },
+      tokens: { low: promptTokens, high: promptTokens + kbBudget + 300, prompt: pricing.tokensOf(instructions), tools: toolTokens, knowledge: kbBudget, guides: docs.length },
+    };
+  }
+
   // ---------------- one school ----------------
   async function school(req, res, sid, parts, ctx, actor, audit) {
     const m = req.method;
     const [sub, id, sub2, id2, sub3] = parts; // e.g. agents/:id/versions/:v/restore
 
     if (sub === "agents") {
-      if (!id && m === "GET") { await ensureInApp(sid, actor); return send(res, 200, { agents: await store.agents.list(sid) }); }
+      if (!id && m === "GET") {
+        await ensureInApp(sid, actor);
+        const [list, nums] = await Promise.all([store.agents.list(sid), store.agents.phoneNumbers(sid)]);
+        return send(res, 200, { agents: list.map((a) => ({ ...a, phone_numbers: nums[a.id] || [] })) });
+      }
       if (!id && m === "POST") {
         const b = await readBody(req);
         const all = tpl();
@@ -249,6 +277,8 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
           return send(res, 200, { agent: r.agent, changed: r.changed, versions: await store.agents.versions(sid, id) });
         }
       }
+      // Agent details strip: cost per minute, latency and tokens (estimates).
+      if (sub2 === "details" && m === "GET") return send(res, 200, await details(sid, agent));
       // Signing secret for this agent's own webhook (Global settings > Webhook settings).
       if (sub2 === "webhook-secret" && m === "GET") return send(res, 200, { secret: agentWebhookSecret(id) });
       // Guides this agent can attach, and which are attached now.
