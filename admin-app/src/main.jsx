@@ -1,0 +1,53 @@
+import React from "react";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import "./index.css";
+import { SessionProvider, RequireAuth, useSession } from "@/lib/session";
+import Shell from "@/layout/Shell";
+import Login from "@/pages/Login";
+import SetPassword from "@/pages/SetPassword";
+import Sso from "@/pages/Sso";
+import Schools from "@/pages/Schools";
+import Audit from "@/pages/Audit";
+import PlatformTeam from "@/pages/PlatformTeam";
+import Dashboard from "@/pages/Dashboard";
+import Settings from "@/pages/Settings";
+import Upcoming from "@/pages/Upcoming";
+
+function Home() {
+  const { me } = useSession();
+  return <Navigate to={me.schoolId ? "/dashboard" : "/schools"} replace />;
+}
+function SuperOnly({ children }) {
+  const { me } = useSession();
+  return me.role === "super_admin" ? children : <Navigate to="/dashboard" replace />;
+}
+function SchoolOnly({ children }) {
+  const { me } = useSession();
+  return me.schoolId ? children : <Navigate to="/schools" replace />;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <BrowserRouter basename="/app">
+      <SessionProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/set-password" element={<SetPassword />} />
+          <Route path="/sso" element={<Sso />} />
+          <Route element={<RequireAuth><Shell /></RequireAuth>}>
+            <Route index element={<Home />} />
+            <Route path="schools" element={<SuperOnly><Schools /></SuperOnly>} />
+            <Route path="audit" element={<SuperOnly><Audit /></SuperOnly>} />
+            <Route path="platform-team" element={<SuperOnly><PlatformTeam /></SuperOnly>} />
+            <Route path="dashboard" element={<SchoolOnly><Dashboard /></SchoolOnly>} />
+            <Route path="settings" element={<SchoolOnly><Settings /></SchoolOnly>} />
+            <Route path="settings/:tab" element={<SchoolOnly><Settings /></SchoolOnly>} />
+            <Route path=":section" element={<SchoolOnly><Upcoming /></SchoolOnly>} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </SessionProvider>
+    </BrowserRouter>
+  </React.StrictMode>
+);

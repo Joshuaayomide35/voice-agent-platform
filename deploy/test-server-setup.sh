@@ -74,7 +74,7 @@ id nicky >/dev/null 2>&1 || useradd --system --home "$APP" --shell /usr/sbin/nol
 mkdir -p "$APP"
 # keep settings/prompt/guides edited on the settings page, if this is a re-run
 KEEP=""; [ -f "$APP/config/settings.json" ] && KEEP=1
-EXCL=(--exclude=./node_modules --exclude=./.env --exclude=./dev)
+EXCL=(--exclude=node_modules --exclude=./.env --exclude=./dev)
 [ -n "$KEEP" ] && EXCL+=(--exclude=./config)
 tar -C "$SRC" "${EXCL[@]}" -cf - . | tar -C "$APP" -xf -
 chown -R nicky:nicky "$APP"

@@ -9,7 +9,7 @@ APP=/opt/nicky-service
 [ -f "$APP/.env" ] || { echo "Nicky is not installed yet. Run deploy/test-server-setup.sh first."; exit 1; }
 
 echo "==> Copying the new code (settings, prompt, guides and passwords are kept)"
-tar -C "$SRC" --exclude=./node_modules --exclude=./.env --exclude=./dev --exclude=./config -cf - . | tar -C "$APP" -xf -
+tar -C "$SRC" --exclude=node_modules --exclude=./.env --exclude=./dev --exclude=./config -cf - . | tar -C "$APP" -xf -
 chown -R nicky:nicky "$APP"
 
 echo "==> Updating the database tables (new tables only, nothing is deleted)"
