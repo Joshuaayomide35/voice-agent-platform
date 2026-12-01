@@ -51,6 +51,7 @@ const readEnv = () => ({
   publicDir: resolve(process.env.PUBLIC_DIR, "public"),
   trustProxy: process.env.TRUST_PROXY === "1",   // behind nginx: use X-Forwarded-For for the visitor IP
   databaseUrl: process.env.DATABASE_URL || "",
+  publicUrl: process.env.PLATFORM_PUBLIC_URL || "",   // e.g. https://agents.example.com (invite links)
   dbPoolMax: num(process.env.DB_POOL_MAX, 10),
   // Chat summaries + mood after every chat. Default: OpenAI gpt-4o-mini when
   // OPENAI_API_KEY is set, otherwise xAI grok-3-mini. SUMMARY_MODEL=off turns it off.

@@ -94,9 +94,9 @@ DB_PASS="$(openssl rand -hex 18)"
 systemctl enable --now postgresql >/dev/null 2>&1 || true
 if sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='nicky_agent'" | grep -q 1; then
   sudo -u postgres psql -q -c "ALTER ROLE nicky_app PASSWORD '${DB_PASS}'"
-  (cd "$APP" && sudo -u postgres psql -q -d nicky_agent -c "SET ROLE nicky_owner" -f db/schema.sql -c "RESET ROLE" \
-     -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA nicky TO nicky_app" \
-     -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA nicky TO nicky_app" >/dev/null 2>&1)
+  (cd "$APP" && sudo -u postgres psql -q -d nicky_agent -c "SET ROLE nicky_owner" -f db/schema.sql -f db/platform.sql -c "RESET ROLE" \
+     -c "GRANT USAGE ON SCHEMA platform TO nicky_app" -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA nicky, platform TO nicky_app" \
+     -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA nicky, platform TO nicky_app" >/dev/null 2>&1)
 else
   (cd "$APP" && sudo -u postgres psql -q -v app_password="$DB_PASS" -f deploy/db-setup.sql)
 fi

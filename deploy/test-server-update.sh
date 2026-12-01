@@ -14,9 +14,9 @@ chown -R nicky:nicky "$APP"
 
 echo "==> Updating the database tables (new tables only, nothing is deleted)"
 if sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='nicky_agent'" 2>/dev/null | grep -q 1; then
-  (cd "$APP" && sudo -u postgres psql -q -d nicky_agent -c "SET ROLE nicky_owner" -f db/schema.sql -c "RESET ROLE" \
-     -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA nicky TO nicky_app" \
-     -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA nicky TO nicky_app" >/dev/null) || echo "   (could not update the tables: check that PostgreSQL is running)"
+  (cd "$APP" && sudo -u postgres psql -q -d nicky_agent -c "SET ROLE nicky_owner" -f db/schema.sql -f db/platform.sql -c "RESET ROLE" \
+     -c "GRANT USAGE ON SCHEMA platform TO nicky_app" -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA nicky, platform TO nicky_app" \
+     -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA nicky, platform TO nicky_app" >/dev/null) || echo "   (could not update the tables: check that PostgreSQL is running)"
 fi
 
 echo "==> Sorting loose help guides into menu folders (Account Management, Configuration ...)"

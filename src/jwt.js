@@ -72,6 +72,11 @@ function createVerifier({ publicKeyPem, issuer, audience, clockSkewSec = 30, max
       firstName: typeof c.firstName === "string" ? c.firstName.replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 60) : "",
       schoolName: typeof c.schoolName === "string" ? c.schoolName.replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 120) : "",
       onboarding: typeof c.onboarding === "string" ? c.onboarding.replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 200) : "",
+      // Used by the platform's CRM single sign-on.
+      issuer: typeof c.iss === "string" ? c.iss.slice(0, 200) : "",
+      email: typeof c.email === "string" ? c.email.trim().slice(0, 254) : "",
+      lastName: typeof c.lastName === "string" ? c.lastName.replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 60) : "",
+      platformRole: typeof c.platformRole === "string" ? c.platformRole.slice(0, 40) : "",
       exp: c.exp,
     };
   };

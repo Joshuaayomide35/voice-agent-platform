@@ -1,0 +1,456 @@
+"use strict";
+// Platform API (/platform/api/*) and the React admin app (/app/*).
+// Does not touch Nicky's routes, relay or /admin.
+const fs = require("fs");
+const path = require("path");
+const log = require("../log");
+const { hashPassword, verifyPassword } = require("../admin");
+const { contextFrom, access, requireSuper } = require("./tenancy");
+const { createStore, isUuid, FEATURES } = require("./store");
+
+const SESSION_HOURS = 12;
+const INVITE_HOURS = 72, RESET_HOURS = 2;
+const MAX_BODY = 64 * 1024;
+const COOKIE = "vp_sid";
+const EMAIL = /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[A-Za-z]{2,24}$/;
+const TZ = (() => { try { return new Set(Intl.supportedValuesOf("timeZone")); } catch (_) { return null; } })();
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// Hash a fixed string once so a login for an unknown email takes as long as a real one.
+const DUMMY_HASH = hashPassword("not-a-real-password-" + Math.random());
+
+function bad(status, ...problems) { return Object.assign(new Error("bad_request"), { status, problems }); }
+const str = (v, max) => String(v == null ? "" : v).trim().slice(0, max);
+
+function cleanHours(h) {
+  if (h == null) return {};
+  if (typeof h !== "object" || Array.isArray(h)) throw bad(400, "Working hours are not valid.");
+  const out = {};
+  for (const d of DAYS) {
+    const v = h[d];
+    if (v == null || v === false) { out[d] = null; continue; }
+    if (!HHMM.test(v.open || "") || !HHMM.test(v.close || "") || v.open >= v.close) throw bad(400, `Working hours for ${d}: opening time must be before closing time (HH:MM).`);
+    out[d] = { open: v.open, close: v.close };
+  }
+  return out;
+}
+function cleanFeatures(f) {
+  const out = {};
+  if (f && typeof f === "object") for (const k of Object.keys(FEATURES)) if (k in f) out[k] = !!f[k];
+  return out;
+}
+function cleanTimezone(tz) {
+  const t = str(tz, 64);
+  if (TZ && !TZ.has(t)) throw bad(400, "Pick a time zone from the list.");
+  return t;
+}
+
+function createPlatform({ env, verifySso, store, publicDir, mailer }) {
+  store = store !== undefined ? store : createStore({ connectionString: env.databaseUrl, poolMax: env.dbPoolMax });
+  const enabled = !!store;
+  const secureCookie = process.env.ADMIN_COOKIE_SECURE !== "0";
+  const failures = new Map(); // ip|email -> { n, until }
+  const appDir = path.join(publicDir, "app");
+
+  const ip = (req) => (env.trustProxy && req.headers["x-forwarded-for"] ? String(req.headers["x-forwarded-for"]).split(",")[0].trim() : (req.socket && req.socket.remoteAddress) || "").replace(/^::ffff:/, "");
+  const baseUrl = (req) => (env.publicUrl || ((secureCookie ? "https://" : "http://") + req.headers.host)).replace(/\/$/, "");
+
+  function send(res, status, body, headers = {}) {
+    res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers });
+    res.end(JSON.stringify(body));
+  }
+  function readCookie(req) {
+    const m = new RegExp("(?:^|;\\s*)" + COOKIE + "=([A-Za-z0-9_-]{20,})").exec(req.headers.cookie || "");
+    return m ? m[1] : null;
+  }
+  const setCookie = (value, maxAge) => COOKIE + "=" + value + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + maxAge + (secureCookie ? "; Secure" : "");
+  function readBody(req) {
+    return new Promise((resolve, reject) => {
+      let size = 0; const chunks = [];
+      req.on("data", (c) => { size += c.length; if (size > MAX_BODY) { reject(bad(413, "Request too large.")); req.destroy(); } else chunks.push(c); });
+      req.on("end", () => {
+        if (!chunks.length) return resolve({});
+        try { const v = JSON.parse(Buffer.concat(chunks).toString("utf8")); resolve(v && typeof v === "object" ? v : {}); } catch (_) { reject(bad(400, "Request body is not valid JSON.")); }
+      });
+      req.on("error", reject);
+    });
+  }
+  // Writes only from our own app: custom header + same host (blocks cross-site forms).
+  function sameSiteWrite(req) {
+    if (req.headers["x-platform"] !== "1") return false;
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    try { return new URL(origin).host === req.headers.host; } catch (_) { return false; }
+  }
+  function limited(key) {
+    const f = failures.get(key);
+    return f && f.n >= 8 && f.until > Date.now();
+  }
+  function fail(key) {
+    const f = failures.get(key);
+    const cur = f && f.until > Date.now() ? f : { n: 0, until: 0 };
+    cur.n++; cur.until = Date.now() + 15 * 60 * 1000;
+    failures.set(key, cur);
+    if (failures.size > 10000) failures.clear();
+  }
+
+  async function context(req) {
+    const raw = readCookie(req);
+    if (!raw) return { raw: null, ctx: null };
+    const row = await store.sessions.get(raw);
+    return { raw, ctx: contextFrom(row) };
+  }
+  const who = (ctx) => ctx && ctx.user;
+
+  async function me(ctx) {
+    const out = { user: ctx.user, role: ctx.role, schoolId: ctx.schoolId, actingSchoolId: ctx.actingSchoolId, school: null };
+    if (ctx.schoolId) out.school = await store.school.get(ctx.schoolId);
+    return out;
+  }
+
+  async function startSession(res, user, req, extra = {}) {
+    const raw = await store.sessions.create({ userId: user.id, schoolId: user.school_id, hours: SESSION_HOURS, ip: ip(req) });
+    await store.users.touchLogin(user.id);
+    return send(res, 200, { ok: true, ...extra }, { "Set-Cookie": setCookie(raw, SESSION_HOURS * 3600) });
+  }
+
+  async function inviteLink(req, user, purpose) {
+    const raw = await store.tokens.create(user, purpose, purpose === "invite" ? INVITE_HOURS : RESET_HOURS);
+    const link = baseUrl(req) + "/app/set-password#token=" + raw;
+    let emailed = false;
+    if (mailer) {
+      try { await mailer.send({ to: user.email, kind: purpose, link }); emailed = true; } catch (e) { log.warn("platform_mail_failed", { code: e.code || e.name }); }
+    }
+    return { link, emailed, expiresInHours: purpose === "invite" ? INVITE_HOURS : RESET_HOURS };
+  }
+
+  // ---------- auth ----------
+  async function login(req, res) {
+    const body = await readBody(req);
+    const email = str(body.email, 254).toLowerCase();
+    const key = ip(req) + "|" + email;
+    if (limited(key) || limited(ip(req))) return send(res, 429, { error: "too_many_attempts", problems: ["Too many wrong attempts. Try again in 15 minutes."] });
+    const user = EMAIL.test(email) ? await store.users.byEmail(email) : null;
+    const ok = verifyPassword(String(body.password || ""), user && user.password_hash ? user.password_hash : DUMMY_HASH) && !!user && !!user.password_hash;
+    if (!ok || user.status !== "active") {
+      fail(key); fail(ip(req));
+      await new Promise((r) => setTimeout(r, 300));
+      if (ok && user.status === "disabled") return send(res, 403, { error: "disabled", problems: ["This account is turned off. Ask your admin to turn it back on."] });
+      return send(res, 401, { error: "wrong_login", problems: ["Wrong email or password."] });
+    }
+    if (user.school_id) {
+      const s = await store.school.get(user.school_id);
+      if (!s || s.status !== "active") return send(res, 403, { error: "school_paused", problems: ["Your school's account is paused. Contact support."] });
+    }
+    failures.delete(key);
+    log.info("platform_login", { role: user.role });
+    await store.audit({ schoolId: user.school_id, user, action: "auth.login", ip: ip(req) });
+    return startSession(res, user, req);
+  }
+
+  // CRM single sign-on: the CRM's signed RS256 login token (same as Nicky).
+  async function sso(req, res) {
+    if (limited(ip(req))) return send(res, 429, { error: "too_many_attempts", problems: ["Too many attempts. Try again in 15 minutes."] });
+    const body = await readBody(req);
+    let id;
+    try { id = verifySso(String(body.token || "")); } catch (e) {
+      fail(ip(req));
+      return send(res, 401, { error: e.code || "invalid_token", problems: ["The sign-in link from your CRM is not valid or has expired. Open it again from the CRM."] });
+    }
+    const school = await store.platform.schoolByCrmId(id.schoolId);
+    if (!school) return send(res, 403, { error: "school_not_set_up", problems: ["Your school is not set up on the platform yet. Contact support."] });
+    if (school.status !== "active") return send(res, 403, { error: "school_paused", problems: ["Your school's account is paused. Contact support."] });
+    let user = await store.users.bySso(id.issuer, id.sub);
+    if (user && user.school_id !== school.id) return send(res, 403, { error: "school_mismatch", problems: ["This login belongs to a different school."] });
+    if (!user) {
+      // First visit from the CRM: create the account. Admins in the CRM become school admins.
+      const role = /^(admin|owner|school_admin)$/i.test(String(id.platformRole || id.role || "")) ? "school_admin" : "school_staff";
+      const email = (EMAIL.test(String(id.email || "")) ? String(id.email) : id.sub.replace(/[^\w.-]/g, "_").slice(0, 60) + "@" + school.id.slice(0, 8) + ".sso.invalid").toLowerCase();
+      const name = str([id.firstName, id.lastName].filter(Boolean).join(" ") || id.username || "", 120);
+      try {
+        user = await store.school.addMember(school.id, { email, name, role, ssoIssuer: id.issuer, ssoSubject: id.sub, status: "active" });
+      } catch (e) {
+        if (e.code === "23505") return send(res, 409, { error: "email_taken", problems: ["An account with this email already exists. Sign in with your password instead."] });
+        throw e;
+      }
+      await store.audit({ schoolId: school.id, user, action: "user.sso_created", targetType: "user", targetId: user.id, after: { email: user.email, role } });
+    }
+    if (user.status === "disabled") return send(res, 403, { error: "disabled", problems: ["This account is turned off. Ask your admin to turn it back on."] });
+    await store.audit({ schoolId: school.id, user, action: "auth.sso_login", ip: ip(req) });
+    return startSession(res, user, req);
+  }
+
+  async function setPassword(req, res) {
+    const body = await readBody(req);
+    const pw = String(body.password || "");
+    if (pw.length < 10) return send(res, 400, { error: "weak_password", problems: ["Use at least 10 characters."] });
+    if (pw.length > 200) return send(res, 400, { error: "weak_password", problems: ["Use at most 200 characters."] });
+    const t = await store.tokens.consume(String(body.token || ""));
+    if (!t) return send(res, 400, { error: "bad_token", problems: ["This link has expired or was already used. Ask your admin for a new one."] });
+    const user = await store.users.byId(t.user_id);
+    if (!user || user.status === "disabled") return send(res, 400, { error: "bad_token", problems: ["This account is turned off."] });
+    await store.users.setPassword(user.id, hashPassword(pw));
+    await store.sessions.destroyForUser(user.id);
+    await store.audit({ schoolId: user.school_id, user, action: t.purpose === "invite" ? "user.invite_accepted" : "user.password_reset", targetType: "user", targetId: user.id });
+    return startSession(res, { ...user, status: "active" }, req);
+  }
+
+  async function forgot(req, res) {
+    const body = await readBody(req);
+    const email = str(body.email, 254).toLowerCase();
+    if (limited(ip(req))) return send(res, 429, { error: "too_many_attempts", problems: ["Too many attempts. Try again in 15 minutes."] });
+    fail(ip(req)); // counts toward the limit so this can't be used to spam
+    const user = EMAIL.test(email) ? await store.users.byEmail(email) : null;
+    if (user && user.status !== "disabled" && mailer) await inviteLink(req, user, "reset");
+    // Same answer either way, so it doesn't reveal which emails exist.
+    return send(res, 200, { ok: true, emailed: !!mailer, message: mailer ? "If that email has an account, a reset link is on its way." : "Ask your school admin or platform support to send you a reset link." });
+  }
+
+  // ---------- validation ----------
+  async function schoolInput(body, { partial }) {
+    const out = {};
+    if (!partial || body.name !== undefined) { out.name = str(body.name, 120); if (!out.name) throw bad(400, "Enter the school name."); }
+    if (body.crm_school_id !== undefined) { out.crm_school_id = str(body.crm_school_id, 64) || null; if (out.crm_school_id && !/^[\w.-]+$/.test(out.crm_school_id)) throw bad(400, "CRM school ID can only use letters, numbers, dot, dash and underscore."); }
+    if (body.timezone !== undefined) out.timezone = cleanTimezone(body.timezone);
+    if (body.working_hours !== undefined) out.working_hours = cleanHours(body.working_hours);
+    if (body.features !== undefined) out.features = cleanFeatures(body.features);
+    if (body.status !== undefined) { if (!["active", "paused"].includes(body.status)) throw bad(400, "Status must be active or paused."); out.status = body.status; }
+    return out;
+  }
+  function memberInput(body, { partial }) {
+    const out = {};
+    if (!partial) {
+      out.email = str(body.email, 254).toLowerCase();
+      if (!EMAIL.test(out.email)) throw bad(400, "Enter a valid email address.");
+    }
+    if (body.name !== undefined) out.name = str(body.name, 120);
+    if (body.role !== undefined || !partial) { out.role = body.role || "school_staff"; if (!["school_admin", "school_staff"].includes(out.role)) throw bad(400, "Role must be admin or staff."); }
+    if (partial && body.status !== undefined) { if (!["active", "disabled"].includes(body.status)) throw bad(400, "Status must be active or disabled."); out.status = body.status; }
+    return out;
+  }
+  const dupEmail = (e) => e && e.code === "23505" && bad(409, "Someone with this email already has an account.");
+
+  // ---------- routes ----------
+  async function api(req, res, url, raw, ctx) {
+    const m = req.method;
+    const parts = url.slice("/platform/api/".length).split("/").filter(Boolean);
+    const write = m !== "GET";
+    if (write && !sameSiteWrite(req)) return send(res, 403, { error: "bad_origin", problems: ["Changes must come from the platform app."] });
+
+    // public auth routes
+    if (parts[0] === "auth") {
+      if (m === "POST" && parts[1] === "login") return login(req, res);
+      if (m === "POST" && parts[1] === "sso") return sso(req, res);
+      if (m === "POST" && parts[1] === "set-password") return setPassword(req, res);
+      if (m === "POST" && parts[1] === "forgot") return forgot(req, res);
+      if (m === "POST" && parts[1] === "logout") { await store.sessions.destroy(raw); return send(res, 200, { ok: true }, { "Set-Cookie": setCookie("", 0) }); }
+      if (m === "GET" && parts[1] === "me") { if (!ctx) return send(res, 401, { error: "unauthorized" }); return send(res, 200, await me(ctx)); }
+      return send(res, 404, { error: "not_found" });
+    }
+    if (!ctx) return send(res, 401, { error: "unauthorized", problems: ["Please sign in."] });
+    const actor = who(ctx);
+    const auditCtx = (schoolId, action, targetType, targetId, before, after) => store.audit({ schoolId, user: actor, action, targetType, targetId, before, after, ip: ip(req) });
+
+    // ---- super admin ----
+    if (parts[0] === "admin") {
+      requireSuper(ctx);
+      if (parts[1] === "schools") {
+        if (parts.length === 2 && m === "GET") return send(res, 200, { schools: await store.platform.schools({ q: new URL(req.url, "http://x").searchParams.get("q") || "" }) });
+        if (parts.length === 2 && m === "POST") {
+          const body = await readBody(req);
+          const input = await schoolInput(body, { partial: false });
+          let s;
+          try { s = await store.platform.createSchool(input); } catch (e) { if (e.code === "23505") throw bad(409, "Another school already uses this CRM school ID."); throw e; }
+          await auditCtx(s.id, "school.created", "school", s.id, null, input);
+          let invite = null;
+          if (body.admin_email) {
+            const mi = memberInput({ email: body.admin_email, name: body.admin_name, role: "school_admin" }, { partial: false });
+            let u; try { u = await store.school.addMember(s.id, mi); } catch (e) { throw dupEmail(e) || e; }
+            invite = await inviteLink(req, u, "invite");
+            await auditCtx(s.id, "user.invited", "user", u.id, null, { email: u.email, role: u.role });
+          }
+          return send(res, 201, { school: s, invite });
+        }
+        const sid = parts[2];
+        if (!isUuid(sid)) return send(res, 404, { error: "not_found" });
+        if (parts.length === 3 && m === "GET") { const s = await store.school.get(sid); return s ? send(res, 200, { school: s }) : send(res, 404, { error: "not_found" }); }
+        if (parts.length === 3 && m === "PATCH") {
+          const before = await store.school.get(sid);
+          if (!before) return send(res, 404, { error: "not_found" });
+          const input = await schoolInput(await readBody(req), { partial: true });
+          if (input.features) input.features = { ...before.features, ...input.features };
+          let s; try { s = await store.school.update(sid, input); } catch (e) { if (e.code === "23505") throw bad(409, "Another school already uses this CRM school ID."); throw e; }
+          const action = input.status && input.status !== before.status ? (input.status === "paused" ? "school.paused" : "school.resumed") : "school.updated";
+          await auditCtx(sid, action, "school", sid, before, input);
+          return send(res, 200, { school: s });
+        }
+      }
+      if (parts[1] === "view-as") {
+        if (m === "POST") {
+          const body = await readBody(req);
+          if (!isUuid(body.schoolId) || !(await store.school.get(body.schoolId))) throw bad(404, "School not found.");
+          await store.sessions.setActing(raw, body.schoolId);
+          await auditCtx(body.schoolId, "admin.view_as_started", "school", body.schoolId);
+          return send(res, 200, { ok: true });
+        }
+        if (m === "DELETE") {
+          if (ctx.actingSchoolId) await auditCtx(ctx.actingSchoolId, "admin.view_as_ended", "school", ctx.actingSchoolId);
+          await store.sessions.setActing(raw, null);
+          return send(res, 200, { ok: true });
+        }
+      }
+      if (parts[1] === "audit" && m === "GET") {
+        const sp = new URL(req.url, "http://x").searchParams;
+        const schoolId = isUuid(sp.get("schoolId")) ? sp.get("schoolId") : null;
+        const before = /^\d+$/.test(sp.get("before") || "") ? sp.get("before") : null;
+        return send(res, 200, { entries: await store.platform.audit({ schoolId, before, limit: Number(sp.get("limit")) || 50 }) });
+      }
+      if (parts[1] === "team") {
+        if (parts.length === 2 && m === "GET") return send(res, 200, { members: await store.platform.team() });
+        if (parts.length === 2 && m === "POST") {
+          const body = await readBody(req);
+          const email = str(body.email, 254).toLowerCase();
+          if (!EMAIL.test(email)) throw bad(400, "Enter a valid email address.");
+          let u; try { u = await store.platform.addSuperAdmin({ email, name: str(body.name, 120) }); } catch (e) { throw dupEmail(e) || e; }
+          const invite = await inviteLink(req, u, "invite");
+          await auditCtx(null, "admin.invited", "user", u.id, null, { email });
+          return send(res, 201, { member: u, invite });
+        }
+        const uid = parts[2];
+        if (!isUuid(uid)) return send(res, 404, { error: "not_found" });
+        if (parts.length === 3 && m === "PATCH") {
+          const body = await readBody(req);
+          if (uid === actor.id && body.status === "disabled") throw bad(400, "You can't turn off your own account.");
+          if (body.status !== undefined && !["active", "disabled"].includes(body.status)) throw bad(400, "Status must be active or disabled.");
+          const u = await store.platform.updateSuperAdmin(uid, { status: body.status, name: body.name === undefined ? undefined : str(body.name, 120) });
+          if (!u) return send(res, 404, { error: "not_found" });
+          if (body.status === "disabled") await store.sessions.destroyForUser(uid);
+          await auditCtx(null, "admin.updated", "user", uid, null, { status: body.status, name: body.name });
+          return send(res, 200, { member: u });
+        }
+        if (parts[3] === "reset-link" && m === "POST") {
+          const u = await store.users.byId(uid);
+          if (!u || u.school_id) return send(res, 404, { error: "not_found" });
+          const invite = await inviteLink(req, u, u.status === "invited" ? "invite" : "reset");
+          await auditCtx(null, "admin.reset_link", "user", uid);
+          return send(res, 200, { invite });
+        }
+      }
+      return send(res, 404, { error: "not_found" });
+    }
+
+    // ---- one school: /platform/api/schools/:id/... (central tenancy check) ----
+    if (parts[0] === "schools" && parts[1]) {
+      const sid = parts[1];
+      if (!isUuid(sid)) return send(res, 404, { error: "not_found" });
+      access(ctx, sid, write ? "write" : "read");
+      const sub = parts[2] || "";
+
+      if (!sub && m === "GET") { const s = await store.school.get(sid); return s ? send(res, 200, { school: s }) : send(res, 404, { error: "not_found" }); }
+      if (!sub && m === "PATCH") {
+        // School admins may change name, time zone and hours. Status, CRM id and features are platform settings.
+        const body = await readBody(req);
+        const allowed = { name: body.name, timezone: body.timezone, working_hours: body.working_hours };
+        Object.keys(allowed).forEach((k) => allowed[k] === undefined && delete allowed[k]);
+        const input = await schoolInput(allowed, { partial: true });
+        const before = await store.school.get(sid);
+        const s = await store.school.update(sid, input);
+        await auditCtx(sid, "school.settings_updated", "school", sid, before && { name: before.name, timezone: before.timezone, working_hours: before.working_hours }, input);
+        return send(res, 200, { school: s });
+      }
+      if (sub === "dashboard" && m === "GET") return send(res, 200, await store.school.stats(sid));
+      if (sub === "audit" && m === "GET") {
+        const sp = new URL(req.url, "http://x").searchParams;
+        const before = /^\d+$/.test(sp.get("before") || "") ? sp.get("before") : null;
+        return send(res, 200, { entries: await store.school.audit(sid, { before, limit: Number(sp.get("limit")) || 50 }) });
+      }
+      if (sub === "members") {
+        const uid = parts[3];
+        if (!uid && m === "GET") return send(res, 200, { members: await store.school.members(sid) });
+        if (!uid && m === "POST") {
+          const input = memberInput(await readBody(req), { partial: false });
+          let u; try { u = await store.school.addMember(sid, input); } catch (e) { throw dupEmail(e) || e; }
+          const invite = await inviteLink(req, u, "invite");
+          await auditCtx(sid, "user.invited", "user", u.id, null, { email: u.email, role: u.role });
+          return send(res, 201, { member: u, invite });
+        }
+        if (!isUuid(uid)) return send(res, 404, { error: "not_found" });
+        const target = await store.school.member(sid, uid); // scoped: a member of ANOTHER school is "not found"
+        if (!target) return send(res, 404, { error: "not_found" });
+        const lastAdmin = async () => target.role === "school_admin" && target.status !== "disabled" && (await store.school.adminCount(sid)) <= 1;
+        if (!parts[4] && m === "PATCH") {
+          const input = memberInput(await readBody(req), { partial: true });
+          if ((input.role === "school_staff" || input.status === "disabled") && (await lastAdmin())) throw bad(400, "A school needs at least one active admin. Make someone else an admin first.");
+          if (uid === actor.id && input.status === "disabled") throw bad(400, "You can't turn off your own account.");
+          const u = await store.school.updateMember(sid, uid, input);
+          if (input.status === "disabled" || input.role) await store.sessions.destroyForUser(uid);
+          await auditCtx(sid, "user.updated", "user", uid, { role: target.role, status: target.status, name: target.name }, input);
+          return send(res, 200, { member: u });
+        }
+        if (!parts[4] && m === "DELETE") {
+          if (uid === actor.id) throw bad(400, "You can't remove your own account.");
+          if (await lastAdmin()) throw bad(400, "A school needs at least one active admin. Make someone else an admin first.");
+          await store.school.removeMember(sid, uid);
+          await auditCtx(sid, "user.removed", "user", uid, { email: target.email, role: target.role }, null);
+          return send(res, 200, { ok: true });
+        }
+        if (parts[4] === "reset-link" && m === "POST") {
+          if (target.status === "disabled") throw bad(400, "Turn this account back on first.");
+          const invite = await inviteLink(req, target, target.status === "invited" ? "invite" : "reset");
+          await auditCtx(sid, "user.reset_link", "user", uid);
+          return send(res, 200, { invite });
+        }
+      }
+      return send(res, 404, { error: "not_found" });
+    }
+    return send(res, 404, { error: "not_found" });
+  }
+
+  // ---------- the React app (/app/*), single-page fallback ----------
+  const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".ico": "image/x-icon" };
+  function serveApp(req, res, url) {
+    let rel = decodeURIComponent(url.slice("/app/".length));
+    let file = path.join(appDir, rel);
+    if (!file.startsWith(appDir + path.sep) && file !== appDir) { res.writeHead(400); return res.end(); }
+    let isAsset = /\.[a-z0-9]{2,5}$/i.test(rel);
+    if (!isAsset || !fs.existsSync(file)) {
+      if (isAsset) { res.writeHead(404); return res.end(); }
+      file = path.join(appDir, "index.html");
+    }
+    let body;
+    try { body = fs.readFileSync(file); } catch (_) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("The admin app is not built yet. Run: cd admin-app && npm run build"); }
+    const hashed = /\/assets\//.test(file);
+    res.writeHead(200, {
+      "Content-Type": TYPES[path.extname(file)] || "application/octet-stream",
+      "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    });
+    res.end(body);
+  }
+
+  // Returns true when the request was handled here.
+  function handle(req, res) {
+    const url = (req.url || "/").split("?")[0];
+    if (url === "/app") { res.writeHead(302, { Location: "/app/" }); res.end(); return true; }
+    if (url.startsWith("/app/")) { if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); } else serveApp(req, res, url); return true; }
+    if (!url.startsWith("/platform/api/")) return false;
+    if (!enabled) { send(res, 503, { error: "platform_off", problems: ["The platform database is not set up (DATABASE_URL)."] }); return true; }
+    (async () => {
+      const { raw, ctx } = await context(req);
+      await api(req, res, url, raw, ctx);
+    })().catch((e) => {
+      if (res.headersSent) return;
+      if (e.status) return send(res, e.status, { error: e.message, problems: e.problems || [] });
+      log.error("platform_api_error", { code: e.code || e.name, msg: String(e.message).slice(0, 120) });
+      send(res, 500, { error: "server_error", problems: ["Something went wrong on the server. Try again."] });
+    });
+    return true;
+  }
+
+  return { handle, enabled, store, purge: () => store && store.sessions.purge() };
+}
+
+module.exports = { createPlatform };

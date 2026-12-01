@@ -15,6 +15,7 @@ const { createSummarizer } = require("./summarize");
 const { createKB } = require("./kb");
 const { createStatic } = require("./static");
 const { createAdmin } = require("./admin");
+const { createPlatform } = require("./platform");
 
 const PURGE_EVERY_MS = 60 * 60 * 1000;
 
@@ -81,6 +82,13 @@ function createService(overrides = {}) {
   const admin = createAdmin({
     env, config, history, kb, testTokens, publicDir: env.publicDir, providers, openUpstream,
     voices: { list: (force) => voices.list({ apiBase: env.xaiApiBase, apiKey: env.xaiKey, fetchImpl: overrides.fetchImpl, force }) },
+  });
+
+  // Multi-school platform: /platform/api/* and the React admin at /app/.
+  const platform = createPlatform({
+    env, publicDir: env.publicDir, store: overrides.platformStore,
+    // CRM single sign-on uses the same signed RS256 token as Nicky (never the test tokens).
+    verifySso: (token) => { if (peekIssuer(token) === TEST_ISSUER) throw Object.assign(new Error("test_token"), { code: "invalid_token" }); return verifyCrm(token); },
   });
 
   const registry = createRegistry();
@@ -151,6 +159,7 @@ function createService(overrides = {}) {
   const server = http.createServer((req, res) => {
     const url = (req.url || "/").split("?")[0];
     if (admin.handle(req, res)) return;
+    if (platform.handle(req, res)) return;
     if (serveStatic(req, res)) return;
     if (req.method === "GET" && url === "/health") {
       return json(res, 200, { ok: true, sessions: registry.total, history: history ? "on" : "off", voice: providers.stats() });
@@ -208,6 +217,7 @@ function createService(overrides = {}) {
 
   // Retention: delete history older than retentionDays, now and every hour.
   async function purge() {
+    if (platform.enabled) platform.purge().catch((e) => log.warn("platform_purge_failed", { code: e.code || e.name }));
     if (!history) return null;
     try {
       const r = await history.purge(config.globalSettings().retentionDays);
@@ -227,9 +237,10 @@ function createService(overrides = {}) {
     await Promise.all(ending.map((s) => s.writes));
     await new Promise((r) => { wss.close(); server.close(() => r()); });
     if (history && overrides.history === undefined) await history.close();
+    if (platform.store && overrides.platformStore === undefined) await platform.store.close();
   }
 
-  return { server, wss, close, registry, env, history, purge, admin, testTokens };
+  return { server, wss, close, registry, env, history, purge, admin, testTokens, platform };
 }
 
 function main() {
