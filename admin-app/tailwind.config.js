@@ -19,6 +19,8 @@ export default {
         muted: { DEFAULT: "hsl(var(--muted))", foreground: "hsl(var(--muted-foreground))" },
         accent: { DEFAULT: "hsl(var(--accent))", foreground: "hsl(var(--accent-foreground))" },
         popover: { DEFAULT: "hsl(var(--popover))", foreground: "hsl(var(--popover-foreground))" },
+        // Brand: road-sign green. Primary actions, active navigation, focus, selection.
+        brand: { 50: "#EDF7F1", 100: "#D3ECDD", 200: "#A8D8BC", 300: "#72BD93", 500: "#1E8A57", 600: "#167248", 700: "#115C3A", 800: "#0D472D", 900: "#08301E" },
         success: "#16A34A",
         danger: "#DC2626",
         warning: "#D97706",

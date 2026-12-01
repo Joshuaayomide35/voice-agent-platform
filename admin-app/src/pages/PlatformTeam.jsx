@@ -94,7 +94,7 @@ export function InviteDialog({ open, onClose, onDone, path, title, description, 
               <legend className="mb-1.5 text-sm font-medium">Role</legend>
               {[["school_admin", "Admin", "Can change settings and invite people"], ["school_staff", "Staff", "Can see everything, can't change anything"]].map(([v, l, h]) => (
                 <label key={v} className="flex cursor-pointer items-start gap-2.5 rounded-md border border-zinc-200 px-3 py-2 has-[:checked]:border-zinc-900">
-                  <input type="radio" name="role" value={v} checked={role === v} onChange={() => setRole(v)} className="mt-0.5 accent-zinc-900" />
+                  <input type="radio" name="role" value={v} checked={role === v} onChange={() => setRole(v)} className="mt-0.5 accent-brand-600" />
                   <span><span className="block text-sm">{l}</span><span className="block text-xs text-zinc-500">{h}</span></span>
                 </label>
               ))}

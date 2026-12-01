@@ -37,6 +37,11 @@ function starterFlow(globalPrompt = "") {
   };
 }
 
+// From scratch: one empty step to start from.
+function blankFlow() {
+  return { global_prompt: "", start: "start", nodes: [{ id: "start", type: "conversation", name: "Begin", x: 120, y: 120, prompt: "", kb_ids: [], data: {}, transitions: [] }] };
+}
+
 // Validates and normalises a flow from the editor. Throws 400 with a plain message.
 function cleanFlow(f) {
   if (f == null) return null;
@@ -167,4 +172,4 @@ function agentPrompt(agent, opts) {
   return agent.mode === "flow" && agent.flow ? compileFlow(agent.flow, opts) : String(agent.instructions || "");
 }
 
-module.exports = { NODE_TYPES, TYPE_LABEL, KNOWLEDGE_DEFAULT, starterFlow, cleanFlow, cleanKnowledge, knowledgeIds, compileFlow, strictBlock, agentPrompt };
+module.exports = { NODE_TYPES, TYPE_LABEL, KNOWLEDGE_DEFAULT, starterFlow, blankFlow, cleanFlow, cleanKnowledge, knowledgeIds, compileFlow, strictBlock, agentPrompt };

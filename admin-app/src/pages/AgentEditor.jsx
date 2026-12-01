@@ -276,7 +276,7 @@ export default function AgentEditor() {
               <AccordionContent className="space-y-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between"><Label htmlFor="speed">Speaking speed</Label><span className="num text-zinc-700">{Number(draft.speed).toFixed(2)}×</span></div>
-                  <input id="speed" type="range" min="0.75" max="1.5" step="0.05" disabled={ro} value={draft.speed} onChange={(e) => set("speed", Number(e.target.value))} className="w-full accent-zinc-900" />
+                  <input id="speed" type="range" min="0.75" max="1.5" step="0.05" disabled={ro} value={draft.speed} onChange={(e) => set("speed", Number(e.target.value))} className="w-full accent-brand-600" />
                   <p className="text-xs text-zinc-500">Applies to OpenAI voices. Grok voices speak at their normal pace.</p>
                 </div>
                 <Field label="Max call length (minutes)" id="maxm">
@@ -310,7 +310,7 @@ export default function AgentEditor() {
           </AlertDialogContent>
         )}
       </AlertDialog>
-      <TestAgent open={testing} onClose={() => setTesting(false)} schoolId={me.schoolId} agent={saved} dirty={dirty} />
+      <TestAgent open={testing} onClose={() => setTesting(false)} schoolId={me.schoolId} agent={saved} dirty={dirty} draft={dirty ? Object.fromEntries(changed.map((k) => [k, draft[k]])) : null} />
     </div>
   );
 }
@@ -321,7 +321,7 @@ function ModeSwitch({ value, onChange, ro }) {
     <div role="radiogroup" aria-label="How the agent is built" className="inline-flex h-8 items-stretch overflow-hidden rounded-md border border-zinc-200 bg-white text-sm">
       {[["single_prompt", "Single prompt", FileText], ["flow", "Flow", Workflow]].map(([k, l, Icon], i) => (
         <button key={k} type="button" role="radio" aria-checked={value === k} disabled={ro && value !== k} onClick={() => !ro && onChange(k)}
-          className={"inline-flex items-center gap-1.5 px-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-900 " + (i ? "border-l border-zinc-200 " : "") + (value === k ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-50")}>
+          className={"inline-flex items-center gap-1.5 px-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-900 " + (i ? "border-l border-zinc-200 " : "") + (value === k ? (k === "flow" ? "bg-violet-50 text-violet-800" : "bg-blue-50 text-blue-800") : "text-zinc-600 hover:bg-zinc-50")}>
           <Icon className="h-3.5 w-3.5" />{l}
         </button>
       ))}

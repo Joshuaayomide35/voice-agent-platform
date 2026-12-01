@@ -58,12 +58,13 @@ export function useVoicePreview() {
 }
 
 // ---------- voice avatar: a clean initial, shade picked from the name ----------
-const SHADES = [["bg-zinc-900", "text-white"], ["bg-zinc-700", "text-white"], ["bg-zinc-500", "text-white"], ["bg-zinc-300", "text-zinc-900"], ["bg-zinc-200", "text-zinc-800"], ["bg-zinc-100", "text-zinc-800"]];
+// Soft, distinct tints so each voice is easy to tell apart (initial always shown).
+const SHADES = [["bg-rose-100", "text-rose-800"], ["bg-amber-100", "text-amber-800"], ["bg-emerald-100", "text-emerald-800"], ["bg-sky-100", "text-sky-800"], ["bg-violet-100", "text-violet-800"], ["bg-orange-100", "text-orange-800"], ["bg-teal-100", "text-teal-800"], ["bg-indigo-100", "text-indigo-800"]];
 export function VoiceAvatar({ voice, className }) {
   const s = String(voice || "?");
   let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const [bg, fg] = SHADES[h % SHADES.length];
-  return <span aria-hidden="true" className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-200 text-[10px] font-semibold uppercase", bg, fg, className)}>{s.slice(0, 1)}</span>;
+  return <span aria-hidden="true" className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold uppercase", bg, fg, className)}>{s.slice(0, 1)}</span>;
 }
 
 // ---------- language flags (simple, circular) ----------
@@ -166,7 +167,7 @@ export default function AgentControlBar({ draft, set, voices, ro }) {
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between"><Label htmlFor="pop-speed" className="text-xs font-normal text-zinc-600">Speaking speed</Label><span className="num text-zinc-700">{Number(draft.speed).toFixed(2)}×</span></div>
-              <input id="pop-speed" type="range" min="0.75" max="1.5" step="0.05" disabled={ro} value={draft.speed} onChange={(e) => set("speed", Number(e.target.value))} className="w-full accent-zinc-900" />
+              <input id="pop-speed" type="range" min="0.75" max="1.5" step="0.05" disabled={ro} value={draft.speed} onChange={(e) => set("speed", Number(e.target.value))} className="w-full accent-brand-600" />
               {draft.provider !== "openai" && <p className="text-xs text-zinc-500">Grok voices speak at their normal pace.</p>}
             </div>
             <div className="flex items-center justify-between gap-3">

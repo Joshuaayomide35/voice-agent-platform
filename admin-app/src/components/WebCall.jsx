@@ -11,7 +11,7 @@ import { Status, Tag } from "@/components/ui/status";
 
 const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 
-export default function WebCall({ schoolId, agent, dirty }) {
+export default function WebCall({ schoolId, agent, dirty, draft }) {
   const P = `/schools/${schoolId}/agents/${agent.id}/web-call`;
   const [state, setState] = useState("idle");       // idle | connecting | live | ended
   const [error, setError] = useState("");
@@ -38,7 +38,7 @@ export default function WebCall({ schoolId, agent, dirty }) {
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (_) { setState("idle"); setError("Allow microphone access in your browser to start a web call."); return; }
     let call;
-    try { call = await post(P); }
+    try { call = await post(P, draft ? { draft } : {}); }
     catch (e) { stream.getTracks().forEach((t) => t.stop()); setState("idle"); setError((e.problems && e.problems[0]) || e.message); return; }
     setKb(call.knowledge || []);
     try {
@@ -122,7 +122,7 @@ export default function WebCall({ schoolId, agent, dirty }) {
       <div className="space-y-3 border-b border-zinc-200 px-5 py-4">
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm">
-            {state === "live" ? <Status tone="green">Live</Status> : state === "connecting" ? <Status tone="neutral">Connecting…</Status> : state === "ended" ? <Status tone="neutral">Ended</Status> : <span className="text-zinc-500">OpenAI Realtime, voice {agent.openai_voice}</span>}
+            {state === "live" ? <Status tone="green">Live</Status> : state === "connecting" ? <Status tone="blue">Connecting…</Status> : state === "ended" ? <Status tone="neutral">Ended</Status> : <span className="text-zinc-500">OpenAI Realtime, voice {agent.openai_voice}</span>}
             {(state === "live" || state === "ended") && <span className="num ml-3 text-zinc-700">{clock(secs)}</span>}
           </div>
           <div className="flex gap-2">
@@ -132,7 +132,7 @@ export default function WebCall({ schoolId, agent, dirty }) {
               : <Button size="sm" onClick={start}><Phone />{state === "ended" ? "Call again" : "Start web call"}</Button>}
           </div>
         </div>
-        {dirty && <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">You have unsaved changes. The call uses the saved version v{agent.version}; save first to test them.</p>}
+        {dirty && <p className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs text-sky-800">Web calls use your unsaved changes. They aren't saved until you click Save.</p>}
         {error && <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-800" role="alert">{error}</p>}
       </div>
 
@@ -161,7 +161,7 @@ export default function WebCall({ schoolId, agent, dirty }) {
               <li key={d.id} className="flex items-center gap-2 text-sm">
                 <BookOpen className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                 <span className="min-w-0 flex-1 truncate">{d.title}</span>
-                {used.get(d.id) ? <Tag className="bg-zinc-900 text-white">Used {used.get(d.id)}×</Tag> : <span className="text-xs text-zinc-400">Not used</span>}
+                {used.get(d.id) ? <Tag tone="brand">Used {used.get(d.id)}×</Tag> : <span className="text-xs text-zinc-400">Not used</span>}
               </li>
             ))}
           </ul>

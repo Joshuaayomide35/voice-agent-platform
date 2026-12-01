@@ -1,4 +1,5 @@
 import { useState } from "react";
+import BrandMark from "@/components/BrandMark";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { post } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -12,7 +13,7 @@ export function AuthFrame({ title, description, children }) {
     <div className="flex min-h-full items-center justify-center bg-zinc-50 px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded bg-zinc-900 text-xs font-semibold text-white">VA</span>
+          <BrandMark className="h-7 w-7" />
           <span className="text-sm font-semibold">Voice Agents</span>
         </div>
         <div className="rounded-md border border-zinc-200 bg-white p-6">

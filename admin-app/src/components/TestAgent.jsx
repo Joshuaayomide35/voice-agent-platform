@@ -10,7 +10,7 @@ import WebCall from "@/components/WebCall";
 const NO_SCREEN = { error: "This is a test chat outside the CRM, so there is no screen to read or change." };
 
 // Two ways to test: a live OpenAI web call (voice), or the Nicky chat window.
-export default function TestAgent({ open, onClose, schoolId, agent, dirty }) {
+export default function TestAgent({ open, onClose, schoolId, agent, dirty, draft }) {
   const frame = useRef(null);
   const [mode, setMode] = useState("call");
 
@@ -46,11 +46,11 @@ export default function TestAgent({ open, onClose, schoolId, agent, dirty }) {
         <SheetHeader>
           <SheetTitle>Test {agent && agent.name}</SheetTitle>
           <SheetDescription>
-            Uses the saved version <span className="num">v{agent && agent.version}</span>: its {agent && agent.mode === "flow" ? "flow" : "prompt"}, voice and attached knowledge. Web calls are kept in Calls as tests.
+            Web call: this agent's {dirty ? "current draft" : <>saved version <span className="num">v{agent && agent.version}</span></>}, OpenAI voice and attached knowledge only. Chat: the saved version. Web calls are kept in Calls as tests.
           </SheetDescription>
           <Tabs value={mode} onValueChange={setMode} className="mt-3"><TabsList><TabsTrigger value="call">Web call</TabsTrigger><TabsTrigger value="chat">Chat</TabsTrigger></TabsList></Tabs>
         </SheetHeader>
-        {open && agent && mode === "call" && <WebCall key={agent.id + ":" + agent.version} schoolId={schoolId} agent={agent} dirty={dirty} />}
+        {open && agent && mode === "call" && <WebCall key={agent.id + ":" + agent.version} schoolId={schoolId} agent={agent} dirty={dirty} draft={dirty ? draft : null} />}
         {open && agent && mode === "chat" && <>
           {dirty && <p className="mx-5 mt-3 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">You have unsaved changes. Save first to test them.</p>}
           <iframe

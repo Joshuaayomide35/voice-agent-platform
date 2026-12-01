@@ -166,7 +166,7 @@ function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
       <div className="max-h-56 divide-y divide-zinc-200 overflow-y-auto rounded-md border border-zinc-200" role="radiogroup" aria-label={name}>
         {items.map((n) => (
           <label key={n.sid || n.e164} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-zinc-50 has-[:checked]:bg-zinc-50">
-            <input type="radio" name={name} checked={form.e164 === n.e164} onChange={() => setForm((f) => ({ ...f, carrier_sid: n.sid || "", e164: n.e164, label: f.label || n.label || "" }))} className="accent-zinc-900" />
+            <input type="radio" name={name} checked={form.e164 === n.e164} onChange={() => setForm((f) => ({ ...f, carrier_sid: n.sid || "", e164: n.e164, label: f.label || n.label || "" }))} className="accent-brand-600" />
             <span className="num text-sm">{n.e164}</span><span className="truncate text-xs text-zinc-500">{n.locality || n.label}</span>
           </label>
         ))}
@@ -261,7 +261,7 @@ function NumberSheet({ state, onClose, onSaved, P, agents, data }) {
                           <Button type="button" variant="outline" disabled={busy} onClick={() => run(async () => { const qs = new URLSearchParams(search); const r = await get(`${P}/phone-numbers/available?${qs}`); setAvailable(r); })}>Search</Button>
                         </div>
                         {available && (!available.configured ? <p className="text-sm text-zinc-500">Twilio is not connected on this server yet.</p> : <PickList items={available.numbers} empty="No numbers found. Try another area code." name="Number to buy" />)}
-                        {form.e164 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-zinc-900" checked={!!form.confirm} onChange={(e) => set("confirm", e.target.checked)} /><span>Buy <span className="num">{form.e164}</span>. It is billed monthly to the platform's Twilio account.</span></label>}
+                        {form.e164 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-brand-600" checked={!!form.confirm} onChange={(e) => set("confirm", e.target.checked)} /><span>Buy <span className="num">{form.e164}</span>. It is billed monthly to the platform's Twilio account.</span></label>}
                       </div>
                     )}
                   </TabsContent>

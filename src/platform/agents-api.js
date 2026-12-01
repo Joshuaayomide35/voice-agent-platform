@@ -12,7 +12,7 @@ const { templates, PICKER } = require("./templates");
 const { OPENAI_VOICES } = require("../providers");
 const { toGuide } = require("../kb-docs");
 const { cleanName, kindOf } = require("../kb-media");
-const { cleanFlow, cleanKnowledge, starterFlow } = require("./flow");
+const { cleanFlow, cleanKnowledge, starterFlow, blankFlow } = require("./flow");
 
 const MEDIA_MAX = 50 * 1024 * 1024, DOC_MAX = 20 * 1024 * 1024;
 const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf" };
@@ -189,13 +189,16 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
       if (!id && m === "POST") {
         const b = await readBody(req);
         const all = tpl();
+        // "blank" = from scratch: nothing pre-written. "custom" = the old minimal starter.
+        const blank = b.template === "blank" || b.template == null;
         const key = PICKER.includes(b.template) ? b.template : "custom";
-        const base = key === "custom" ? { name: "New agent", greeting: "", instructions: "# Role\nYou are the assistant for {{school_name}}." } : stripMeta(all[key]);
+        const base = blank ? { name: "New agent", greeting: "", instructions: "" }
+          : key === "custom" ? { name: "New agent", greeting: "", instructions: "# Role\nYou are the assistant for {{school_name}}." } : stripMeta(all[key]);
         const input = { ...base, ...agentInput({ ...b, name: b.name || base.name }, { partial: true }), type: key === "custom" ? "custom" : key };
         // "Conversational flow": start from a small flow; the template's prompt becomes the global prompt.
-        if (input.mode === "flow" && !input.flow) input.flow = starterFlow(key === "custom" ? "" : base.instructions);
+        if (input.mode === "flow" && !input.flow) input.flow = blank ? blankFlow() : starterFlow(key === "custom" ? "" : base.instructions);
         await checkKnowledge(sid, null, input);
-        const a = await store.agents.create(sid, { ...input, note: key === "custom" ? "Created" : `Created from the ${all[key].name} template` }, actor);
+        const a = await store.agents.create(sid, { ...input, note: blank ? "Created from scratch" : key === "custom" ? "Created" : `Created from the ${all[key].name} template` }, actor);
         await audit("agent.created", "agent", a.id, null, { name: a.name, type: a.type });
         return send(res, 201, { agent: a });
       }
@@ -250,7 +253,20 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
       }
       // Live OpenAI web call (WebRTC in the browser, key stays on the server).
       if (sub2 === "web-call" && webCalls) {
-        if (!id2 && m === "POST") return send(res, 201, await webCalls.start(sid, agent, actor));
+        if (!id2 && m === "POST") {
+          // Optional { draft }: test unsaved changes. Checked exactly like a save
+          // (same validation, same knowledge rules), but nothing is stored.
+          const b = await readBody(req);
+          let use = agent;
+          if (b && b.draft && typeof b.draft === "object") {
+            const input = agentInput({ ...b.draft, name: b.draft.name || agent.name }, { partial: true });
+            delete input.type;
+            if (input.mode === "flow" && input.flow === undefined && !agent.flow) input.flow = starterFlow(agent.instructions);
+            await checkKnowledge(sid, id, input);
+            use = { ...agent, ...input, id: agent.id, school_id: agent.school_id, version: agent.version };
+          }
+          return send(res, 201, { ...(await webCalls.start(sid, use, actor)), draft: use !== agent });
+        }
         if (id2 && sub3 === "tool" && m === "POST") return send(res, 200, await webCalls.tool(sid, id, id2, await readBody(req)));
         if (id2 && sub3 === "end" && m === "POST") return send(res, 200, await webCalls.end(sid, id, id2, await readBody(req)));
         if (id2 && !sub3 && m === "GET") return send(res, 200, webCalls.info(sid, id, id2));

@@ -100,6 +100,13 @@ test("platform: conversational flow, agent knowledge, web calls", { skip: !DB &&
     const r2 = await asA("PATCH", `${AG}/${flowAgent.id}`, { flow: { ...flow, nodes: [...flow.nodes, { id: "z", type: "teleport", name: "Z" }] } });
     assert.equal(r2.status, 400);
 
+    // From scratch: nothing pre-written, no template.
+    const blankS = (await asA("POST", AG, { template: "blank", mode: "single_prompt", name: "Scratch " + tag })).data.agent;
+    assert.equal(blankS.instructions, ""); assert.equal(blankS.greeting, ""); assert.equal(blankS.type, "custom");
+    const blankF = (await asA("POST", AG, { template: "blank", mode: "flow", name: "Scratch flow " + tag })).data.agent;
+    assert.equal(blankF.flow.global_prompt, ""); assert.deepEqual(blankF.flow.nodes.map((n) => n.type), ["conversation"]);
+    assert.equal((await asA("GET", `${AG}/${blankF.id}/versions`)).data.versions[0].note, "Created from scratch");
+
     // Switch modes both ways; the flow is kept.
     assert.equal((await asA("PATCH", `${AG}/${flowAgent.id}`, { mode: "single_prompt" })).data.agent.mode, "single_prompt");
     const back = (await asA("PATCH", `${AG}/${flowAgent.id}`, { mode: "flow" })).data.agent;
@@ -212,6 +219,16 @@ test("platform: conversational flow, agent knowledge, web calls", { skip: !DB &&
     await asA("POST", `${AG}/${single.id}/web-call`);
     assert.match(openai.requests[1].body.session.instructions, /Answer driving questions for Flow School/);
     assert.ok(!/## Knowledge rules/.test(openai.requests[1].body.session.instructions));
+
+    // Unsaved draft: the call uses it (not saved), with the same knowledge checks.
+    const n0 = openai.requests.length;
+    const dr = await asA("POST", `${AG}/${single.id}/web-call`, { draft: { instructions: "DRAFT PROMPT for {{school_name}}", knowledge: { mode: "selected", ids: [docA.id] } } });
+    assert.equal(dr.status, 201); assert.equal(dr.data.draft, true);
+    assert.match(openai.requests[n0].body.session.instructions, /DRAFT PROMPT for Flow School/);
+    assert.deepEqual(dr.data.knowledge.map((d) => d.id), [docA.id]);
+    assert.match((await asA("GET", `${AG}/${single.id}`)).data.agent.instructions, /Answer driving questions/, "draft is not saved");
+    const bad = await asA("POST", `${AG}/${single.id}/web-call`, { draft: { knowledge: { mode: "selected", ids: [privB.id] } } });
+    assert.equal(bad.status, 400, "a draft can't attach another agent's private guide");
 
     // Errors: quota, refused key, no key.
     openai.reply = () => ({ status: 429, body: { error: { code: "insufficient_quota", message: "You exceeded your current quota" } } });

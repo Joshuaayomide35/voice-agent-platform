@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useNavigate, useMatch } from "react-router-dom";
+import BrandMark from "@/components/BrandMark";
 import {
   Bot, BookOpen, Phone, Megaphone, History, Radio, LineChart, Plug, Settings as SettingsIcon,
   Building2, ScrollText, Users, LayoutGrid, LogOut, ChevronsUpDown, Library, Inbox,
@@ -26,11 +27,10 @@ function NavItem({ to, label, icon: Icon }) {
       to={to}
       className={({ isActive }) => cn(
         "flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm text-zinc-700 hover:bg-zinc-100",
-        isActive && "bg-zinc-200/60 text-zinc-900 font-medium"
+        isActive && "bg-brand-50 text-brand-800 font-medium hover:bg-brand-50"
       )}
     >
-      <Icon className="h-4 w-4 text-zinc-500" />
-      {label}
+      {({ isActive }) => <><Icon className={cn("h-4 w-4", isActive ? "text-brand-600" : "text-zinc-500")} />{label}</>}
     </NavLink>
   );
 }
@@ -55,7 +55,7 @@ export default function Shell() {
       <div className="flex min-h-0 flex-1">
         <aside className="hidden w-[220px] shrink-0 flex-col border-r border-zinc-200 bg-zinc-50 md:flex">
           <div className="flex h-12 items-center gap-2 px-4">
-            <span className="flex h-6 w-6 items-center justify-center rounded bg-zinc-900 text-[11px] font-semibold text-white">VA</span>
+            <BrandMark className="h-6 w-6" />
             <span className="text-sm font-semibold">Voice Agents</span>
           </div>
           <div className="mx-3 mb-2 rounded-md border border-zinc-200 bg-white px-3 py-2">
@@ -105,7 +105,7 @@ function MobileBar({ groups }) {
   return (
     <div className="flex gap-1 overflow-x-auto border-b border-zinc-200 bg-zinc-50 px-3 py-2 md:hidden">
       {groups.flatMap((g) => g.items).map((it) => (
-        <NavLink key={it.to} to={it.to} className={({ isActive }) => cn("whitespace-nowrap rounded-md px-2.5 py-1 text-sm text-zinc-700", isActive && "bg-zinc-200/60 text-zinc-900")}>{it.label}</NavLink>
+        <NavLink key={it.to} to={it.to} className={({ isActive }) => cn("whitespace-nowrap rounded-md px-2.5 py-1 text-sm text-zinc-700", isActive && "bg-brand-50 text-brand-800")}>{it.label}</NavLink>
       ))}
       <button onClick={async () => { await logout(); nav("/login"); }} className="whitespace-nowrap rounded-md px-2.5 py-1 text-sm text-zinc-500">Sign out</button>
     </div>

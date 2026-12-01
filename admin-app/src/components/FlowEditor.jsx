@@ -27,6 +27,17 @@ export const NODE_TYPES = [
   { type: "ending", label: "Ending", icon: PhoneOff, help: "Say goodbye and end the call." },
   { type: "note", label: "Note", icon: StickyNote, help: "A comment on the canvas. Not part of the call." },
 ];
+// One soft colour per step type: the icon tile in the list, on the card and in the inspector.
+const TILE = {
+  conversation: "bg-blue-50 text-blue-700", subagent: "bg-violet-50 text-violet-700", function: "bg-amber-50 text-amber-700",
+  call_transfer: "bg-emerald-50 text-emerald-700", press_digit: "bg-slate-100 text-slate-700", logic_split: "bg-orange-50 text-orange-700",
+  agent_transfer: "bg-teal-50 text-teal-700", sms: "bg-sky-50 text-sky-700", extract_variable: "bg-pink-50 text-pink-700",
+  code: "bg-zinc-100 text-zinc-700", ending: "bg-red-50 text-red-700", note: "bg-yellow-50 text-yellow-700",
+};
+export function StepIcon({ type, className }) {
+  const t = TYPE[type] || TYPE.conversation;
+  return <span className={cn("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded", TILE[type] || TILE.conversation, className)}><t.icon className="h-3.5 w-3.5" /></span>;
+}
 const TYPE = Object.fromEntries(NODE_TYPES.map((t) => [t.type, t]));
 const NO_PROMPT = new Set(["note", "ending", "press_digit", "sms", "call_transfer", "agent_transfer", "code"]);
 
@@ -131,7 +142,7 @@ export default function FlowEditor({ draft, set, ro, docs, agents, voiceBar, mor
             <li key={t.type}>
               <button type="button" disabled={ro} onClick={() => add(t.type)} title={t.help}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900">
-                <t.icon className="h-4 w-4 shrink-0 text-zinc-500" />{t.label}
+                <StepIcon type={t.type} />{t.label}
               </button>
             </li>
           ))}
@@ -143,13 +154,13 @@ export default function FlowEditor({ draft, set, ro, docs, agents, voiceBar, mor
         <div ref={canvas} className="absolute inset-0 overflow-auto" onPointerDown={(e) => { if (e.target === e.currentTarget || e.target.dataset.canvas) { setSel(null); setTab("global"); } }}>
           <div data-canvas="1" className="relative origin-top-left" style={{ width, height, transform: `scale(${zoom})` }}>
             <svg className="pointer-events-none absolute inset-0" width={width} height={height} aria-hidden="true">
-              <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" className="fill-zinc-400" /></marker></defs>
+              <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" className="fill-zinc-400" /></marker><marker id="arrow-hot" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" className="fill-brand-600" /></marker></defs>
               {flow.nodes.map((n0) => { const n = byId.get(n0.id); return n.transitions.map((t, i) => {
                 const to = byId.get(t.to); if (!to) return null;
                 const x1 = n.x + W, y1 = outY(n, i), x2 = to.x - 2, y2 = inY(to);
                 const dx = Math.max(40, Math.abs(x2 - x1) / 2);
                 const hot = sel === n.id || sel === to.id;
-                return <path key={n.id + t.id} d={`M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`} fill="none" strokeWidth={hot ? 1.75 : 1.25} className={hot ? "stroke-zinc-700" : "stroke-zinc-300"} markerEnd="url(#arrow)" />;
+                return <path key={n.id + t.id} d={`M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`} fill="none" strokeWidth={hot ? 1.75 : 1.25} className={hot ? "stroke-brand-600" : "stroke-zinc-300"} markerEnd={hot ? "url(#arrow-hot)" : "url(#arrow)"} />;
               }); })}
             </svg>
             {flow.nodes.map((n0) => { const n = byId.get(n0.id); return <NodeCard key={n.id} n={n} start={flow.start === n.id} selected={sel === n.id} onDown={(e) => onDown(e, n)} onSelect={() => { setSel(n.id); setTab("node"); }} />; })}
@@ -193,13 +204,13 @@ function NodeCard({ n, start, selected, onDown, onSelect }) {
   const preview = n.type === "note" ? (n.data && n.data.text) : n.type === "ending" ? (n.data && n.data.message) : n.prompt;
   return (
     <div id={"fn-" + n.id} role="button" tabIndex={0} aria-label={`${t.label} step: ${n.name}`} onClick={onSelect} onKeyDown={(e) => e.key === "Enter" && onSelect()}
-      className={cn("absolute select-none rounded-md border bg-white text-sm focus-visible:outline-none", n.type === "note" && "border-dashed bg-zinc-100",
-        selected ? "border-zinc-900 ring-1 ring-zinc-900" : "border-zinc-200 hover:border-zinc-400")}
+      className={cn("absolute select-none rounded-md border bg-white text-sm focus-visible:outline-none", n.type === "note" && "border-dashed bg-yellow-50/60",
+        selected ? "border-brand-600 ring-1 ring-brand-600" : "border-zinc-200 hover:border-zinc-400")}
       style={{ left: n.x, top: n.y, width: W }}>
       <div onPointerDown={onDown} className="flex cursor-grab items-center gap-2 border-b border-zinc-200 px-2.5 active:cursor-grabbing" style={{ height: HEAD }}>
-        <Icon className="h-4 w-4 shrink-0 text-zinc-500" />
+        <StepIcon type={n.type} className="h-5 w-5" />
         <span className="min-w-0 flex-1 truncate font-medium">{n.name}</span>
-        {start && <span className="inline-flex items-center gap-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[11px] text-white"><Flag className="h-3 w-3" />Start</span>}
+        {start && <span className="inline-flex items-center gap-1 rounded bg-brand-600 px-1.5 py-0.5 text-[11px] text-white"><Flag className="h-3 w-3" />Start</span>}
       </div>
       <div className="line-clamp-2 px-2.5 pt-1.5 text-xs leading-[18px] text-zinc-500" style={{ height: BODY }}>{preview || <span className="text-zinc-400">{t.help}</span>}</div>
       {n.transitions.map((tr) => (
@@ -221,10 +232,10 @@ function NodeSettings({ n, flow, ro, docs, agents, isStart, onChange, onStart, o
   const setTr = (list) => onChange({ transitions: list });
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2 text-xs text-zinc-500"><t.icon className="h-4 w-4" />{t.label}<span className="text-zinc-400">{n.id}</span></div>
+      <div className="flex items-center gap-2 text-xs text-zinc-500"><StepIcon type={n.type} />{t.label}<span className="text-zinc-400">{n.id}</span></div>
       <div className="space-y-1.5"><Label htmlFor="n-name">Name</Label><Input id="n-name" maxLength={60} disabled={ro} value={n.name} onChange={(e) => onChange({ name: e.target.value })} /></div>
       {n.type !== "note" && (
-        <label className="flex items-center gap-2 text-sm"><input type="radio" className="accent-zinc-900" disabled={ro} checked={isStart} onChange={onStart} />The call starts here</label>
+        <label className="flex items-center gap-2 text-sm"><input type="radio" className="accent-brand-600" disabled={ro} checked={isStart} onChange={onStart} />The call starts here</label>
       )}
 
       {n.type === "note" && <Field label="Note"><Textarea rows={6} disabled={ro} value={d.text || ""} onChange={(e) => setData({ text: e.target.value })} /></Field>}

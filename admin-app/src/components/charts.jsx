@@ -40,7 +40,7 @@ export function BarChart({ points, height = 220, format = (v) => String(v), unit
           return (
             <g key={p.label}>
               {h > 0 && <path d={`M${x},${H - padB} v${-(h - Math.min(4, h))} q0,${-Math.min(4, h)} ${Math.min(4, bw / 2)},${-Math.min(4, h)} h${bw - 2 * Math.min(4, bw / 2)} q${Math.min(4, bw / 2)},0 ${Math.min(4, bw / 2)},${Math.min(4, h)} v${h - Math.min(4, h)} z`}
-                className={hover === i ? "fill-zinc-900" : "fill-zinc-700"} />}
+                className={hover === i ? "fill-brand-700" : "fill-brand-500"} />}
               <rect x={padL + slot * i} y={padT} width={slot} height={H - padT - padB} fill="transparent"
                 onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={-1} />
               {i % every === 0 && <text x={padL + slot * i + slot / 2} y={H - 8} textAnchor="middle" className="fill-zinc-500" style={{ font: "11px Inter, system-ui, sans-serif" }}>{p.short || p.label}</text>}
@@ -72,7 +72,7 @@ export function BarList({ items, format = (v) => String(v), empty = "No data in 
         <li key={it.key} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 text-sm" title={`${typeof it.label === "string" ? it.label : it.key}: ${format(it.value)}`}>
           <span className="truncate text-zinc-700">{it.label}</span>
           <span className="h-2 rounded-sm bg-zinc-100">
-            <span className={cn("block h-2 rounded-sm", it.dim ? "bg-zinc-400" : "bg-zinc-700")} style={{ width: max ? `${(it.value / max) * 100}%` : 0 }} />
+            <span className={cn("block h-2 rounded-sm", it.dim ? "bg-zinc-300" : "bg-brand-500")} style={{ width: max ? `${(it.value / max) * 100}%` : 0 }} />
           </span>
           <span className="num w-20 text-right text-zinc-900">{format(it.value)}<span className="ml-1.5 text-zinc-400">{Math.round((it.value / total) * 100)}%</span></span>
         </li>

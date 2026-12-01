@@ -22,7 +22,7 @@ const { createWebCalls } = require("./webcall");
 
 const SESSION_HOURS = 12;
 const INVITE_HOURS = 72, RESET_HOURS = 2;
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 512 * 1024;   // long prompts and flows
 const COOKIE = "vp_sid";
 const EMAIL = /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[A-Za-z]{2,24}$/;
 const TZ = (() => { try { return new Set(Intl.supportedValuesOf("timeZone")); } catch (_) { return null; } })();

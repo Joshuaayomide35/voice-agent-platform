@@ -178,7 +178,7 @@ function Seg({ value, onChange, items, label }) {
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-zinc-200 p-0.5">
       {items.map(([k, l]) => (
         <button key={k} role="radio" aria-checked={value === k} onClick={() => onChange(k)}
-          className={"h-7 rounded px-2.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 " + (value === k ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-50")}>{l}</button>
+          className={"h-7 rounded px-2.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 " + (value === k ? "bg-brand-600 text-white" : "text-zinc-600 hover:bg-zinc-50")}>{l}</button>
       ))}
     </div>
   );

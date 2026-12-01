@@ -196,7 +196,7 @@ function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
                 <div className="space-y-1.5"><Label htmlFor="c-sd">Start date</Label><Input id="c-sd" type="date" className="num" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} /></div>
                 <div className="space-y-1.5"><Label htmlFor="c-ed">End date</Label><Input id="c-ed" type="date" className="num" value={f.end_date} onChange={(e) => set("end_date", e.target.value)} /></div>
               </div>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-zinc-900" checked={f.quiet} onChange={(e) => set("quiet", e.target.checked)} />Quiet hours (never call)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-600" checked={f.quiet} onChange={(e) => set("quiet", e.target.checked)} />Quiet hours (never call)</label>
               {f.quiet && (
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5"><Label htmlFor="c-qs">From</Label><Input id="c-qs" type="time" className="num" value={f.quiet_start} onChange={(e) => set("quiet_start", e.target.value)} /></div>
@@ -214,7 +214,7 @@ function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
                 <span className="text-zinc-500">Try again on:</span>
-                {["no_answer", "busy", "failed", "voicemail"].map((r) => <label key={r} className="flex items-center gap-1.5"><input type="checkbox" className="accent-zinc-900" checked={f.retry_on.includes(r)} onChange={() => toggle("retry_on", r)} />{RESULT_LABEL[r]}</label>)}
+                {["no_answer", "busy", "failed", "voicemail"].map((r) => <label key={r} className="flex items-center gap-1.5"><input type="checkbox" className="accent-brand-600" checked={f.retry_on.includes(r)} onChange={() => toggle("retry_on", r)} />{RESULT_LABEL[r]}</label>)}
               </div>
             </fieldset>
             <div className="space-y-1.5">

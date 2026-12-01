@@ -16,9 +16,9 @@ export function AgentKnowledge({ docs, value, onChange, ro }) {
     <div className="space-y-3">
       <div className="space-y-1.5" role="radiogroup" aria-label="Which guides this agent reads">
         {[["school", "All school guides", "This agent's own guides, every shared school guide and the platform library."],
-          ["selected", "Only the guides I attach", "This agent's own guides plus the ones ticked below. Nothing else, no other agent's guides."]].map(([m, title, text]) => (
-          <label key={m} className={cn("flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2", k.mode === m ? "border-zinc-900" : "border-zinc-200 hover:bg-zinc-50", ro && "cursor-default")}>
-            <input type="radio" name="kb-mode" className="mt-1 accent-zinc-900" disabled={ro} checked={k.mode === m} onChange={() => set({ mode: m })} />
+          ["selected", "Only attached guides", "This agent's own guides plus the ones ticked below. Nothing else, no other agent's guides."]].map(([m, title, text]) => (
+          <label key={m} className={cn("flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2", k.mode === m ? "border-brand-600 bg-brand-50/40" : "border-zinc-200 hover:bg-zinc-50", ro && "cursor-default")}>
+            <input type="radio" name="kb-mode" className="mt-1 accent-brand-600" disabled={ro} checked={k.mode === m} onChange={() => set({ mode: m })} />
             <span><span className="block text-sm">{title}</span><span className="block text-xs text-zinc-500">{text}</span></span>
           </label>
         ))}
@@ -51,7 +51,7 @@ export function DocChecklist({ docs, ids, onChange, ro, hint, lockOwn = true }) 
         {list.map((d) => (
           <li key={d.id}>
             <label className={cn("flex items-center gap-2.5 px-2.5 py-1.5 text-sm", (lockOwn && d.own) || ro ? "cursor-default" : "cursor-pointer hover:bg-zinc-50")}>
-              <input type="checkbox" className="accent-zinc-900" disabled={ro || (lockOwn && d.own)} checked={(lockOwn && d.own) || on.has(d.id)} onChange={() => toggle(d.id)} />
+              <input type="checkbox" className="accent-brand-600" disabled={ro || (lockOwn && d.own)} checked={(lockOwn && d.own) || on.has(d.id)} onChange={() => toggle(d.id)} />
               <BookOpen className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
               <span className="min-w-0 flex-1 truncate">{d.title || d.name}{d.folder && <span className="ml-1.5 text-xs text-zinc-400">{d.folder}</span>}</span>
               <Tag className="shrink-0">{SCOPE[d.scope] || d.scope}</Tag>

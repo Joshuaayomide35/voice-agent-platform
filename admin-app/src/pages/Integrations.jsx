@@ -312,7 +312,7 @@ function CreateKeyDialog({ open, onClose, P, scopes }) {
               <legend className="mb-1 text-sm font-medium">Permissions</legend>
               {scopes.map((s) => (
                 <label key={s} className="flex items-center gap-2.5 text-sm">
-                  <input type="checkbox" className="accent-zinc-900" checked={picked.includes(s)} onChange={() => setPicked(picked.includes(s) ? picked.filter((x) => x !== s) : [...picked, s])} />
+                  <input type="checkbox" className="accent-brand-600" checked={picked.includes(s)} onChange={() => setPicked(picked.includes(s) ? picked.filter((x) => x !== s) : [...picked, s])} />
                   <span className="num w-36 text-xs text-zinc-700">{s}</span><span className="text-zinc-500">{SCOPE_LABEL[s]}</span>
                 </label>
               ))}
@@ -424,7 +424,7 @@ function WebhookDialog({ state, P, events, canUseKeyVault, onClose }) {
               <legend className="mb-1 text-sm font-medium">Events</legend>
               {events.map((ev) => (
                 <label key={ev} className="flex items-center gap-2.5 text-sm">
-                  <input type="checkbox" className="accent-zinc-900" checked={f.events.includes(ev)} onChange={() => setF({ ...f, events: f.events.includes(ev) ? f.events.filter((x) => x !== ev) : [...f.events, ev] })} />
+                  <input type="checkbox" className="accent-brand-600" checked={f.events.includes(ev)} onChange={() => setF({ ...f, events: f.events.includes(ev) ? f.events.filter((x) => x !== ev) : [...f.events, ev] })} />
                   <span className="num w-32 text-xs text-zinc-700">{ev}</span><span className="text-zinc-500">{EVENT_LABEL[ev]}</span>
                 </label>
               ))}

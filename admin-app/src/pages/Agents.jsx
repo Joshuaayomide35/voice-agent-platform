@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow } from "lucide-react";
+import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow, FilePlus2, LayoutTemplate } from "lucide-react";
 import { get, post, del, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { TYPE_LABEL, PROVIDER_LABEL, voiceOf, cap } from "@/lib/agents";
@@ -56,7 +56,7 @@ export default function Agents() {
                   <span className="font-medium">{a.name}</span>
                 </span>
               </TableCell>
-              <TableCell className="whitespace-nowrap"><Tag>{TYPE_LABEL[a.type]}</Tag>{a.mode === "flow" && <Tag className="ml-1.5">Flow</Tag>}</TableCell>
+              <TableCell className="whitespace-nowrap"><Tag>{TYPE_LABEL[a.type]}</Tag><Tag tone={a.mode === "flow" ? "violet" : "blue"} className="ml-1.5">{a.mode === "flow" ? "Flow" : "Single prompt"}</Tag></TableCell>
               <TableCell className="text-zinc-700">{PROVIDER_LABEL[a.provider]}{a.fallback_provider !== "none" && <span className="text-zinc-400"> · {PROVIDER_LABEL[a.fallback_provider]} backup</span>}</TableCell>
               <TableCell className="text-zinc-700">{cap(voiceOf(a))}</TableCell>
               <TableCell>{a.status === "active" ? <Status tone="green">Active</Status> : <Status tone="amber">Paused</Status>}</TableCell>
@@ -99,52 +99,77 @@ export default function Agents() {
   );
 }
 
+// Create agent: pick the type (Single prompt / Conversational flow), then start
+// from scratch (default, nothing pre-written) or, optionally, from a template.
 function TemplateDialog({ open, onClose, onCreated, P }) {
   const [templates, setTemplates] = useState([]);
+  const [start, setStart] = useState("blank");      // blank | template
   const [pick, setPick] = useState("sales");
   const [mode, setMode] = useState("single_prompt");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  useEffect(() => { if (open) { setError(null); setName(""); setMode("single_prompt"); get("/agent-templates").then((r) => setTemplates(r.templates)).catch(setError); } }, [open]);
-  const chosen = templates.find((t) => t.key === pick);
+  useEffect(() => { if (open) { setError(null); setName(""); setMode("single_prompt"); setStart("blank"); get("/agent-templates").then((r) => setTemplates(r.templates.filter((t) => t.key !== "custom"))).catch(setError); } }, [open]);
+  const chosen = start === "template" ? templates.find((t) => t.key === pick) : null;
   async function create(e) {
     e.preventDefault();
     setBusy(true); setError(null);
-    try { const r = await post(`${P}/agents`, { template: pick, mode, name: name.trim() || undefined }); onCreated(r.agent); } catch (err) { setError(err); } finally { setBusy(false); }
+    try { const r = await post(`${P}/agents`, { template: start === "blank" ? "blank" : pick, mode, name: name.trim() || undefined }); onCreated(r.agent); } catch (err) { setError(err); } finally { setBusy(false); }
   }
+  const TYPES = [
+    ["single_prompt", "Single prompt", "Easy to start. One prompt for free-form conversations.", FileText, "bg-blue-50 text-blue-700"],
+    ["flow", "Conversational flow", "Steps and transitions on a canvas for predictable calls.", Workflow, "bg-violet-50 text-violet-700"],
+  ];
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-xl">
         <DialogTitle>Create agent</DialogTitle>
-        <DialogDescription>Pick how the agent is built and a starting point. You can change everything after.</DialogDescription>
-        <form onSubmit={create} className="space-y-4">
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Agent type">
-            {[["single_prompt", "Single prompt", "One prompt for the whole call. Best for short, simple calls.", FileText],
-              ["flow", "Conversational flow", "Steps and transitions on a canvas. Best for structured calls.", Workflow]].map(([k, title, text, Icon]) => (
-              <label key={k} className="flex cursor-pointer flex-col gap-1.5 rounded-md border border-zinc-200 p-3 hover:bg-zinc-50 has-[:checked]:border-zinc-900">
-                <span className="flex items-center justify-between"><Icon className="h-4 w-4 text-zinc-700" /><input type="radio" name="mode" value={k} checked={mode === k} onChange={() => setMode(k)} className="accent-zinc-900" /></span>
-                <span className="text-sm font-medium">{title}</span>
-                <span className="text-xs text-zinc-500">{text}</span>
-              </label>
-            ))}
-          </div>
-          <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200" role="radiogroup" aria-label="Template">
-            {templates.map((t) => (
-              <label key={t.key} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-zinc-50 has-[:checked]:bg-zinc-50">
-                <input type="radio" name="tpl" value={t.key} checked={pick === t.key} onChange={() => setPick(t.key)} className="mt-1 accent-zinc-900" />
-                <span><span className="block text-sm font-medium">{t.name}</span><span className="block text-xs text-zinc-500">{t.description}</span></span>
-              </label>
-            ))}
-          </div>
+        <DialogDescription>Build it from scratch, or start from a template. You can change everything after.</DialogDescription>
+        <form onSubmit={create} className="space-y-5">
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium">Type</legend>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Agent type">
+              {TYPES.map(([k, title, text, Icon, tile]) => (
+                <label key={k} className="flex cursor-pointer gap-3 rounded-md border border-zinc-200 p-3 hover:bg-zinc-50 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/40">
+                  <span className={"inline-flex h-7 w-7 shrink-0 items-center justify-center rounded " + tile}><Icon className="h-4 w-4" /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{title}</span><span className="block text-xs text-zinc-500">{text}</span></span>
+                  <input type="radio" name="mode" value={k} checked={mode === k} onChange={() => setMode(k)} className="sr-only" />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium">Start from</legend>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Start from">
+              {[["blank", "Scratch", mode === "flow" ? "One empty step and a blank global prompt." : "An empty prompt. Write it your way.", FilePlus2],
+                ["template", "A template", "Sales, customer service, reminders and more, ready to edit.", LayoutTemplate]].map(([k, title, text, Icon]) => (
+                <label key={k} className="flex cursor-pointer gap-3 rounded-md border border-zinc-200 p-3 hover:bg-zinc-50 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/40">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded bg-zinc-100 text-zinc-700"><Icon className="h-4 w-4" /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{title}</span><span className="block text-xs text-zinc-500">{text}</span></span>
+                  <input type="radio" name="start" value={k} checked={start === k} onChange={() => setStart(k)} className="sr-only" />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {start === "template" && (
+            <div className="max-h-56 divide-y divide-zinc-200 overflow-y-auto rounded-md border border-zinc-200" role="radiogroup" aria-label="Template">
+              {templates.map((t) => (
+                <label key={t.key} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-zinc-50 has-[:checked]:bg-brand-50/40">
+                  <input type="radio" name="tpl" value={t.key} checked={pick === t.key} onChange={() => setPick(t.key)} className="mt-1 accent-brand-600" />
+                  <span><span className="block text-sm font-medium">{t.name}</span><span className="block text-xs text-zinc-500">{t.description}</span></span>
+                </label>
+              ))}
+              {!templates.length && <p className="px-3 py-3 text-sm text-zinc-500">Loading templates…</p>}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="t-name">Agent name</Label>
-            <Input id="t-name" maxLength={80} placeholder={chosen ? chosen.name : ""} value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="t-name" maxLength={80} placeholder={chosen ? chosen.name : "New agent"} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <Problems error={error} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || !templates.length}>{busy ? "Creating…" : "Create agent"}</Button>
+            <Button type="submit" disabled={busy || (start === "template" && !templates.length)}>{busy ? "Creating…" : "Create agent"}</Button>
           </div>
         </form>
       </DialogContent>

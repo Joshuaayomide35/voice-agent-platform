@@ -25,14 +25,26 @@ admins who work in it all day. No marketing tone anywhere.
 | Page background | `#FFFFFF` | Main content area |
 | Surface | `#F9FAFB` (`bg-zinc-50`) | Sidebar, table header row, subtle panels |
 | Border | `1px solid #E4E4E7` (`border-zinc-200`) | All panels, tables, inputs. No drop shadows on cards or panels |
-| Primary | `#18181B` (`bg-zinc-900 text-white`) | One primary button per screen, at most |
+| Brand (primary) | `#167248` road-sign green (`brand-600`, tints `brand-50`…`brand-800`) | Brand mark, one primary button per screen, active navigation item, active tab underline, focus rings, switches, selected step/edge on the flow canvas, chart bars |
 | Text | `zinc-900` / `zinc-600` / `zinc-500` | Heading / body / secondary |
 | Success | `#16A34A` | Status pills only: active, live, success |
 | Danger | `#DC2626` | Status pills only: failed, needs attention, error; destructive confirm |
 | Warning | `#D97706` | Status pills for warnings, and the "Viewing as" impersonation bar |
 
-Semantic colors appear only in status pills, the impersonation bar and
-destructive confirmations. Nothing else is colored.
+Semantic colors appear in status pills (soft tinted pill with a dot and a
+label, never colour alone), the impersonation bar and destructive
+confirmations. Blue (`sky`) pills mean information or "in progress".
+
+Category tints (soft `-50` background, `-700` foreground, small icon tiles
+and tags only, never large areas):
+- Agent mode: Single prompt = blue, Conversational flow = violet.
+- Flow step types: Conversation blue, Subagent violet, Function amber, Call
+  transfer emerald, Press digit slate, Logic split orange, Agent transfer
+  teal, In-call SMS sky, Extract variable pink, Code zinc, Ending red, Note yellow.
+- Voice avatars: a soft tint picked from the voice name, initial always shown.
+- Language flags are the only full-colour graphics.
+
+No gradients, no drop shadows on panels, no colour on body text.
 
 ## Typography and density
 
