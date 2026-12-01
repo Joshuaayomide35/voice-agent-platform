@@ -13,6 +13,9 @@ import PlatformTeam from "@/pages/PlatformTeam";
 import Dashboard from "@/pages/Dashboard";
 import Settings from "@/pages/Settings";
 import Upcoming from "@/pages/Upcoming";
+import Agents from "@/pages/Agents";
+import AgentEditor from "@/pages/AgentEditor";
+import Knowledge from "@/pages/Knowledge";
 
 function Home() {
   const { me } = useSession();
@@ -43,6 +46,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="dashboard" element={<SchoolOnly><Dashboard /></SchoolOnly>} />
             <Route path="settings" element={<SchoolOnly><Settings /></SchoolOnly>} />
             <Route path="settings/:tab" element={<SchoolOnly><Settings /></SchoolOnly>} />
+            <Route path="platform-knowledge" element={<SuperOnly><Knowledge mode="global" /></SuperOnly>} />
+            <Route path="agents" element={<SchoolOnly><Agents /></SchoolOnly>} />
+            <Route path="agents/:id" element={<SchoolOnly><AgentEditor /></SchoolOnly>} />
+            <Route path="knowledge" element={<SchoolOnly><Knowledge /></SchoolOnly>} />
             <Route path=":section" element={<SchoolOnly><Upcoming /></SchoolOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

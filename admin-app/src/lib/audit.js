@@ -19,6 +19,18 @@ export const ACTIONS = {
   "admin.invited": "Invited platform admin",
   "admin.updated": "Changed platform admin",
   "admin.reset_link": "Made password link",
+  "agent.created": "Created agent",
+  "agent.updated": "Saved agent",
+  "agent.copied": "Copied agent",
+  "agent.paused": "Paused agent",
+  "agent.resumed": "Resumed agent",
+  "agent.deleted": "Deleted agent",
+  "agent.rolled_back": "Rolled back agent",
+  "knowledge.doc_added": "Added guide",
+  "knowledge.doc_updated": "Edited guide",
+  "knowledge.doc_removed": "Deleted guide",
+  "knowledge.media_added": "Uploaded file",
+  "knowledge.media_removed": "Deleted file",
 };
 export const actionLabel = (a) => ACTIONS[a] || a;
 

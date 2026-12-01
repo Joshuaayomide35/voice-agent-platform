@@ -2,8 +2,6 @@ import { useParams } from "react-router-dom";
 import { PageHeader } from "@/layout/Shell";
 
 const NAMES = {
-  agents: ["Agents", "Create and manage your voice agents."],
-  knowledge: ["Knowledge Base", "Guides and files your agents answer from."],
   "phone-numbers": ["Phone Numbers", "Numbers your agents answer and call from."],
   campaigns: ["Campaigns", "Outbound call lists and reminders."],
   calls: ["Calls", "Every call and chat with transcript and summary."],

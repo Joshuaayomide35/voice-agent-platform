@@ -48,7 +48,7 @@ export default function Dashboard() {
         <section>
           <h2 className="mb-2 text-sm font-medium">Agents</h2>
           <div className="rounded-md border border-zinc-200 px-4 py-3 text-sm text-zinc-600">
-            Agents, phone numbers and call history arrive in the next phase. Nicky keeps working inside your CRM in the meantime.
+            Build and test your agents, and give them knowledge. <Link to="/agents" className="text-zinc-900 underline underline-offset-4">Open agents</Link>. Phone numbers and call history arrive in the next phase.
           </div>
         </section>
       </div>

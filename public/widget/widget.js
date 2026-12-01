@@ -302,11 +302,11 @@
     identity_changed: ["Your login changed. Please refresh the page.", null],
     auth_failed: ["I couldn't confirm who you are. Please refresh the page.", null],
     auth_timeout: ["Connecting took too long.", "Try again"],
-    too_many_sessions: ["" + AN() + " is already open in another tab or window. Close it there, then try again.", "Try again"],
-    server_busy: ["" + AN() + " is very busy right now. Please try again in a minute.", "Try again"],
-    upstream_unavailable: ["" + AN() + " couldn't reach the voice service.", "Try again"],
+    too_many_sessions: ["{name} is already open in another tab or window. Close it there, then try again.", "Try again"],
+    server_busy: ["{name} is very busy right now. Please try again in a minute.", "Try again"],
+    upstream_unavailable: ["{name} couldn't reach the voice service.", "Try again"],
     upstream_closed: ["The voice service closed the chat.", "Continue"],
-    server_shutdown: ["" + AN() + " is restarting.", "Try again"],
+    server_shutdown: ["{name} is restarting.", "Try again"],
   };
 
   function onEvent(m) {
@@ -382,7 +382,8 @@
         stopPlayback();
         clearActivity();
         setState("ended");
-        const [text, action] = REASONS[m.reason] || ["Chat ended.", "Continue"];
+        const [rawText, action] = REASONS[m.reason] || ["Chat ended.", "Continue"];
+        const text = rawText.replace("{name}", AN());
         sys(text, action ? [[action, () => start({ voice: m.reason === "silence" ? false : false })]] : []);
         if (st.ws) { try { st.ws.close(); } catch (_) {} }
         break;
@@ -823,6 +824,9 @@
 
   // ---------- setup ----------
   function applyConfig(c) {
+    // Platform "Test agent" panel: /widget/?agentName=Sales shows that agent's name.
+    const testName = (new URLSearchParams(location.search).get("agentName") || "").replace(/[\u0000-\u001F<>]/g, "").trim().slice(0, 60);
+    if (testName) c = { ...c, agentName: testName, ui: { ...(c.ui || {}), title: testName, welcome: "Testing " + testName + ". Talk or type to try it." } };
     st.cfg = c;
     const ui = c.ui || {};
     if (ui.accent) document.documentElement.style.setProperty("--accent", ui.accent);

@@ -31,3 +31,12 @@ export function formatTime(iso) {
   const d = new Date(iso);
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
+
+// Raw file upload (Word, markdown, pictures, videos, PDF).
+export async function upload(path, file) {
+  const r = await fetch("/platform/api" + path, { method: "POST", credentials: "same-origin", headers: { "X-Platform": "1", "Content-Type": "application/octet-stream" }, body: file });
+  let data = null;
+  try { data = await r.json(); } catch (_) {}
+  if (!r.ok) throw new ApiError(r.status, data);
+  return data;
+}

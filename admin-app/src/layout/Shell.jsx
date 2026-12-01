@@ -1,7 +1,7 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useNavigate, useMatch } from "react-router-dom";
 import {
   Bot, BookOpen, Phone, Megaphone, History, Radio, LineChart, Plug, Settings as SettingsIcon,
-  Building2, ScrollText, Users, LayoutGrid, LogOut, ChevronsUpDown,
+  Building2, ScrollText, Users, LayoutGrid, LogOut, ChevronsUpDown, Library,
 } from "lucide-react";
 import { useSession, ROLE_LABEL } from "@/lib/session";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ const SCHOOL_NAV = [
   { group: "Monitor", items: [{ to: "/live", label: "Live Now", icon: Radio }, { to: "/analytics", label: "Analytics", icon: LineChart }] },
   { group: "System", items: [{ to: "/crm-api", label: "CRM & API", icon: Plug }, { to: "/settings", label: "Settings", icon: SettingsIcon }] },
 ];
-const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
+const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
 
 function NavItem({ to, label, icon: Icon }) {
   return (
@@ -38,6 +38,7 @@ export default function Shell() {
   const nav = useNavigate();
   const isSuper = me.role === "super_admin";
   const groups = [...(me.schoolId ? SCHOOL_NAV : []), ...(isSuper ? [PLATFORM_NAV] : [])];
+  const fullBleed = useMatch("/agents/:id"); // the agent editor uses the whole area
 
   return (
     <div className="flex h-full flex-col">
@@ -86,9 +87,9 @@ export default function Shell() {
             </DropdownMenu>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 overflow-y-auto">
+        <main className={cn("min-w-0 flex-1", fullBleed ? "flex flex-col overflow-hidden" : "overflow-y-auto")}>
           <MobileBar groups={groups} />
-          <div className="px-6 py-5"><Outlet /></div>
+          {fullBleed ? <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden"><Outlet /></div> : <div className="px-6 py-5"><Outlet /></div>}
         </main>
       </div>
     </div>
