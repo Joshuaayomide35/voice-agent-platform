@@ -155,6 +155,7 @@
     frame.setAttribute("allowfullscreen", "");
     // Optional welcome line and suggestion chips from the host page (e.g. the student portal).
     var q = [];
+    if (/^#[0-9a-fA-F]{3,8}$/.test(cfg.accent || "")) q.push("accent=" + encodeURIComponent(cfg.accent));
     if (typeof cfg.welcome === "string" && cfg.welcome) q.push("welcome=" + encodeURIComponent(cfg.welcome.slice(0, 300)));
     if (Array.isArray(cfg.suggestions)) cfg.suggestions.slice(0, 4).forEach(function (s) { if (typeof s === "string" && s) q.push("chip=" + encodeURIComponent(s.slice(0, 80))); });
     frame.src = AGENT + "/widget/" + (q.length ? "?" + q.join("&") : "");

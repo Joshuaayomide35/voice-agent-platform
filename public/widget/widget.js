@@ -829,7 +829,9 @@
     if (testName) c = { ...c, agentName: testName, ui: { ...(c.ui || {}), title: testName, welcome: "Testing " + testName + ". Talk or type to try it." } };
     st.cfg = c;
     const ui = c.ui || {};
-    if (ui.accent) document.documentElement.style.setProperty("--accent", ui.accent);
+    const hostAccent = (QS.get("accent") || "").trim();
+    const accentNow = /^#[0-9a-fA-F]{3,8}$/.test(hostAccent) ? hostAccent : ui.accent;
+    if (accentNow) document.documentElement.style.setProperty("--accent", accentNow);
     document.documentElement.dataset.theme = ui.theme || "light";
     // Window see-through level (admin page > Look & feel): 1 = solid.
     const op = Math.max(0.5, Math.min(1, parseFloat(ui.opacity) || 1));
