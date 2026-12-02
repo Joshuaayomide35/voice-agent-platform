@@ -144,6 +144,15 @@ function build({ promptTemplate, settings, identity, page, pages, history, profi
       : "Reply in the language the user speaks.",
     "This is a voice conversation unless the admin types. Keep turns to two or three sentences.",
   ];
+  if (student) {
+    // Students say "this Saturday" or "tomorrow": Nicky needs today's date to work it out.
+    const now = new Date();
+    const tz = settings.timezone || "UTC";
+    let today;
+    try { today = now.toLocaleDateString("en-US", { timeZone: tz, weekday: "long", year: "numeric", month: "long", day: "numeric" }) + " (" + now.toLocaleDateString("en-CA", { timeZone: tz }) + ")"; }
+    catch (_) { today = now.toUTCString().slice(0, 16) + " (" + now.toISOString().slice(0, 10) + ")"; }
+    parts.push("Today is " + today + ". Work out dates like \"this Saturday\" or \"tomorrow\" from this, and say dates with the weekday so the student can check them.");
+  }
   if (name) parts.push("The admin's first name is " + name + ". Use it occasionally, not every time.");
   if (pages && pages.length) {
     parts.push("CRM PAGES YOU CAN OPEN WITH open_page (id: name):\n" + pages.map((p) => "- " + clean(p.id, 60) + ": " + clean(p.label, 80)).join("\n"));

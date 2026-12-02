@@ -40,6 +40,7 @@ function applyAgent(base, agent, school) {
     maxMinutes: agent.max_minutes,
     greeting: agent.greeting ? `Start the conversation now by saying this opening line naturally, in your own voice, then wait: "${fill(agent.greeting)}"` : base.greeting,
     placeholders: { ...(base.placeholders || {}), school_name: schoolName },
+    timezone: (school && school.timezone) || base.timezone,
     pageControl: t.update === true && base.pageControl !== false,
     crmActions: t.book === true || t.update === true,
   };
