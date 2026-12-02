@@ -334,7 +334,7 @@ function createIntegrations({ store, telephony, agentsApi, crm, webhooks, secret
         const to = toE164(b.to);
         if (!to) return apiError(res, 400, "invalid", "to must be a phone number in international format, like +15551234567.");
         const agent = UUID.test(b.agent_id || "") && await store.agents.get(sid, b.agent_id);
-        if (!agent || agent.type === "in_app_assistant") return apiError(res, 400, "invalid", "agent_id must be one of this school's phone agents.");
+        if (!agent || ["in_app_assistant", "student_assistant"].includes(agent.type)) return apiError(res, 400, "invalid", "agent_id must be one of this school's phone agents.");
         const numbers = await tel.numbers.list(sid);
         const number = numbers.find((n) => n.status === "active" && (n.id === b.from_number_id || n.e164 === toE164(b.from)));
         if (!number) return apiError(res, 400, "invalid", "from_number_id (or from) must be one of this school's active numbers.");

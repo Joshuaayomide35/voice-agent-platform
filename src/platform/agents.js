@@ -13,7 +13,9 @@ function mustSchool(id) {
   return id;
 }
 
-const TYPES = ["sales", "service", "onboarding", "reminders", "all_in_one", "in_app_assistant", "custom"];
+const TYPES = ["sales", "service", "onboarding", "reminders", "all_in_one", "in_app_assistant", "student_assistant", "custom"];
+// Chat assistants (Nicky in the CRM, Nicky in the student portal): never on the phone.
+const CHAT_TYPES = ["in_app_assistant", "student_assistant"];
 const TOOLS = ["lookup", "book", "update", "transfer", "take_message"];
 const DEFAULT_TOOLS = { lookup: true, book: false, update: false, transfer: false, take_message: true };
 // Fields that belong to a version (status is not versioned: pausing is not an edit).
@@ -39,7 +41,7 @@ function agentStore(q) {
   // ---------------- agents ----------------
   const agents = {
     async list(schoolId) {
-      const r = await q(`SELECT ${AGENT_COLS} FROM platform.agents WHERE school_id = $1 ORDER BY (type = 'in_app_assistant') DESC, lower(name)`, [mustSchool(schoolId)]);
+      const r = await q(`SELECT ${AGENT_COLS} FROM platform.agents WHERE school_id = $1 ORDER BY (type = 'in_app_assistant') DESC, (type = 'student_assistant') DESC, lower(name)`, [mustSchool(schoolId)]);
       return r.rows.map(row);
     },
     async get(schoolId, agentId) {
@@ -60,6 +62,10 @@ function agentStore(q) {
       const r = await q(`SELECT min(avg_latency_ms)::int AS low, max(avg_latency_ms)::int AS high, count(*)::int AS calls FROM (
           SELECT avg_latency_ms FROM platform.calls WHERE school_id = $1 AND agent_id = $2 AND avg_latency_ms IS NOT NULL ORDER BY created_at DESC LIMIT 50) x`, [mustSchool(schoolId), agentId]);
       return r.rows[0] && r.rows[0].calls ? r.rows[0] : null;
+    },
+    async studentAssistant(schoolId) {
+      const r = await q(`SELECT ${AGENT_COLS} FROM platform.agents WHERE school_id = $1 AND type = 'student_assistant'`, [mustSchool(schoolId)]);
+      return row(r.rows[0]) || null;
     },
     async inAppAssistant(schoolId) {
       const r = await q(`SELECT ${AGENT_COLS} FROM platform.agents WHERE school_id = $1 AND type = 'in_app_assistant'`, [mustSchool(schoolId)]);
@@ -260,4 +266,4 @@ function agentStore(q) {
   return { agents, kb, media };
 }
 
-module.exports = { agentStore, TYPES, TOOLS, DEFAULT_TOOLS, VERSIONED, snapshotOf, titleOf, isUuid };
+module.exports = { agentStore, TYPES, TOOLS, DEFAULT_TOOLS, VERSIONED, snapshotOf, titleOf, isUuid, CHAT_TYPES };

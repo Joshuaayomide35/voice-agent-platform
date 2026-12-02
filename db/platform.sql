@@ -512,3 +512,12 @@ DO $$ BEGIN
     ALTER TABLE platform.calls ALTER COLUMN cost_cents TYPE numeric(12,4);
   END IF;
 END $$;
+
+-- Student assistant: Nicky inside the student portal (one per school, like the in-app assistant).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'agents_type_check' AND pg_get_constraintdef(oid) LIKE '%student_assistant%') THEN
+    ALTER TABLE platform.agents DROP CONSTRAINT IF EXISTS agents_type_check;
+    ALTER TABLE platform.agents ADD CONSTRAINT agents_type_check CHECK (type IN ('sales', 'service', 'onboarding', 'reminders', 'all_in_one', 'in_app_assistant', 'student_assistant', 'custom'));
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS agents_one_student_idx ON platform.agents (school_id) WHERE type = 'student_assistant';

@@ -560,7 +560,10 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   }
 
   // Carrier webhooks (/twilio/*, /openai/sip) come before the app routes.
+  const studentPortal = store && agentsApi && testTokens ? require("./student-portal").createStudentPortal({ store, testTokens, ensureStudent: agentsApi.ensureStudent, env }) : null;
+
   function handleAll(req, res) {
+    if (studentPortal && studentPortal.handle(req, res)) return true;
     if (telephony && telephony.handle(req, res)) return true;
     if (integrations && integrations.handleV1(req, res)) return true;
     const path = (req.url || "").split("?")[0];

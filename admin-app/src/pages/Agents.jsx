@@ -55,6 +55,8 @@ export default function Agents() {
                 <span className="flex items-center gap-2.5">
                   <span className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50"><Bot className="h-4 w-4 text-zinc-500" /></span>
                   <span className="font-medium">{a.name}</span>
+                  {a.type === "in_app_assistant" && <Tag>In the CRM</Tag>}
+                  {a.type === "student_assistant" && <Tag>Student portal</Tag>}
                   {a.status === "paused" && <Tag tone="amber">Paused</Tag>}
                 </span>
               </TableCell>
@@ -74,7 +76,7 @@ export default function Agents() {
                     {editable && <>
                       <DropdownMenuItem onSelect={() => act(async () => { const r = await post(`${P}/agents/${a.id}/copy`); nav(`/agents/${r.agent.id}`); })}>Copy</DropdownMenuItem>
                       <DropdownMenuItem onSelect={() => act(() => post(`${P}/agents/${a.id}/status`, { status: a.status === "active" ? "paused" : "active" }))}>{a.status === "active" ? "Pause" : "Resume"}</DropdownMenuItem>
-                      {a.type !== "in_app_assistant" && <><DropdownMenuSeparator /><DropdownMenuItem destructive onSelect={() => setDeleting(a)}>Delete</DropdownMenuItem></>}
+                      {!["in_app_assistant", "student_assistant"].includes(a.type) && <><DropdownMenuSeparator /><DropdownMenuItem destructive onSelect={() => setDeleting(a)}>Delete</DropdownMenuItem></>}
                     </>}
                   </DropdownMenuContent>
                 </DropdownMenu>

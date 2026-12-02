@@ -30,7 +30,7 @@ export default function PhoneNumbers() {
   const [removing, setRemoving] = useState(null);
   const [testCall, setTestCall] = useState(null);
 
-  const load = () => Promise.all([get(`${P}/phone-numbers`), get(`${P}/agents`)]).then(([n, a]) => { setData(n); setAgents(a.agents.filter((x) => x.type !== "in_app_assistant")); }).catch(setError);
+  const load = () => Promise.all([get(`${P}/phone-numbers`), get(`${P}/agents`)]).then(([n, a]) => { setData(n); setAgents(a.agents.filter((x) => !["in_app_assistant", "student_assistant"].includes(x.type))); }).catch(setError);
   useEffect(() => { load(); }, [me.schoolId]); // eslint-disable-line
   const act = async (fn) => { setError(null); try { await fn(); await load(); } catch (e) { setError(e); } };
   const numbers = data ? data.numbers : null;

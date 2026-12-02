@@ -86,7 +86,7 @@ function createRuntime({ store }) {
     } else {
       school = await store.platform.schoolByCrmId(identity.schoolId);
       if (!school) return null;
-      agent = await store.agents.inAppAssistant(school.id);
+      agent = identity.audience === "student" ? await store.agents.studentAssistant(school.id) : await store.agents.inAppAssistant(school.id);
       if (!agent) return null;
       if (agent.status !== "active") return { error: "agent_paused" };
     }
@@ -100,7 +100,7 @@ function createRuntime({ store }) {
       instructions: p.instructions,
       // No guides in the database yet (before the migration): keep Nicky's file guides,
       // unless this agent picked its guides itself (then it gets exactly those).
-      kb: guides || cleanKnowledge(agent.knowledge).mode === "selected" ? kb : null,
+      kb: guides || cleanKnowledge(agent.knowledge).mode === "selected" || agent.type === "student_assistant" ? kb : null,
     };
   }
 

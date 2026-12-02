@@ -73,7 +73,7 @@ function CallList({ tabs }) {
     if (attention) qs.set("attention", "1");
     return get(`${P}/calls?${qs}`).then((r) => { setRows(r.calls); setTotal(r.total); }).catch(setError);
   };
-  useEffect(() => { get(`${P}/agents`).then((r) => setAgents(r.agents.filter((a) => a.type !== "in_app_assistant"))).catch(() => {}); }, [me.schoolId]); // eslint-disable-line
+  useEffect(() => { get(`${P}/agents`).then((r) => setAgents(r.agents.filter((a) => !["in_app_assistant", "student_assistant"].includes(a.type)))).catch(() => {}); }, [me.schoolId]); // eslint-disable-line
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [me.schoolId, page, q, direction, agent, channel, attention]); // eslint-disable-line
   const pages = Math.max(1, Math.ceil(total / PAGE));
 

@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const log = require("../log");
-const { TYPES, TOOLS } = require("./agents");
+const { TYPES, TOOLS, CHAT_TYPES } = require("./agents");
 const { templates, PICKER } = require("./templates");
 const { OPENAI_VOICES } = require("../providers");
 const { toGuide } = require("../kb-docs");
@@ -70,7 +70,7 @@ function agentInput(b, { partial }) {
   const o = {};
   const has = (k) => b[k] !== undefined;
   if (!partial || has("name")) { o.name = str(b.name, 80); if (!o.name) throw bad(400, "Give the agent a name."); }
-  if (has("type")) { if (!TYPES.includes(b.type) || b.type === "in_app_assistant") throw bad(400, "Pick an agent type."); o.type = b.type; }
+  if (has("type")) { if (!TYPES.includes(b.type) || CHAT_TYPES.includes(b.type)) throw bad(400, "Pick an agent type."); o.type = b.type; }
   if (has("provider")) { if (!["grok", "openai"].includes(b.provider)) throw bad(400, "Provider must be Grok or OpenAI."); o.provider = b.provider; }
   if (has("fallback_provider")) { if (!["grok", "openai", "none"].includes(b.fallback_provider)) throw bad(400, "Pick a fallback provider."); o.fallback_provider = b.fallback_provider; }
   if (has("voice")) { o.voice = str(b.voice, 60).toLowerCase(); if (!/^[a-z0-9_-]{1,60}$/.test(o.voice)) throw bad(400, "Pick a Grok voice."); }
@@ -120,6 +120,15 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
     try {
       return await store.agents.create(schoolId, { ...stripMeta(t), type: "in_app_assistant", note: "Created from the current Nicky settings" }, user);
     } catch (e) { if (e.code === "23505") return store.agents.inAppAssistant(schoolId); throw e; }
+  }
+  // ...and one student assistant (Nicky in the student portal).
+  async function ensureStudent(schoolId, user) {
+    const cur = await store.agents.studentAssistant(schoolId);
+    if (cur) return cur;
+    const t = tpl().student_assistant;
+    try {
+      return await store.agents.create(schoolId, { ...stripMeta(t), type: "student_assistant", note: "Student portal assistant" }, user);
+    } catch (e) { if (e.code === "23505") return store.agents.studentAssistant(schoolId); throw e; }
   }
   const stripMeta = (t) => { const { description, ...rest } = t; Object.keys(rest).forEach((k) => rest[k] === undefined && delete rest[k]); return rest; };
 
@@ -212,7 +221,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
 
     if (sub === "agents") {
       if (!id && m === "GET") {
-        await ensureInApp(sid, actor);
+        await ensureInApp(sid, actor); await ensureStudent(sid, actor);
         const [list, nums] = await Promise.all([store.agents.list(sid), store.agents.phoneNumbers(sid)]);
         return send(res, 200, { agents: list.map((a) => ({ ...a, phone_numbers: nums[a.id] || [] })) });
       }
@@ -238,7 +247,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
       if (!sub2 && m === "PATCH") {
         const b = await readBody(req);
         const input = agentInput(b, { partial: true });
-        if (agent.type === "in_app_assistant") delete input.type;
+        if (CHAT_TYPES.includes(agent.type)) delete input.type;
         // Single prompt or conversational flow is chosen once, when the agent is created.
         if (input.mode !== undefined && input.mode !== (agent.mode || "single_prompt")) throw bad(400, "An agent's type (single prompt or conversational flow) can't be changed. Create a new agent instead.");
         await checkKnowledge(sid, id, input);
@@ -247,7 +256,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         return send(res, 200, { agent: r.agent, changed: r.changed, versions: await store.agents.versions(sid, id) });
       }
       if (!sub2 && m === "DELETE") {
-        if (agent.type === "in_app_assistant") throw bad(400, "Nicky can't be deleted. Pause it instead.");
+        if (CHAT_TYPES.includes(agent.type)) throw bad(400, "Nicky can't be deleted. Pause it instead.");
         const keys = await store.media.keysForAgent(sid, id);
         await store.agents.remove(sid, id);
         for (const k of keys) { try { fs.unlinkSync(mediaPath(k)); } catch (_) {} }
@@ -263,7 +272,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
       }
       if (sub2 === "copy" && m === "POST") {
         const { id: _i, school_id, status, version, created_at, updated_at, ...fields } = agent;
-        const a = await store.agents.create(sid, { ...fields, type: agent.type === "in_app_assistant" ? "custom" : agent.type, name: ("Copy of " + agent.name).slice(0, 80), note: `Copied from ${agent.name} v${agent.version}` }, actor);
+        const a = await store.agents.create(sid, { ...fields, type: CHAT_TYPES.includes(agent.type) ? "custom" : agent.type, name: ("Copy of " + agent.name).slice(0, 80), note: `Copied from ${agent.name} v${agent.version}` }, actor);
         await audit("agent.copied", "agent", a.id, null, { from: agent.id, name: a.name });
         return send(res, 201, { agent: a });
       }
@@ -445,7 +454,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
     fs.createReadStream(file).pipe(res);
   }
 
-  return { school, admin, voiceList, preview, templateList, serveMedia, ensureInApp };
+  return { school, admin, voiceList, preview, templateList, serveMedia, ensureInApp, ensureStudent };
 }
 
 module.exports = { cleanWebhooks, E164, createAgentsApi, agentInput };

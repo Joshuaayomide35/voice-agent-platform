@@ -133,7 +133,7 @@ class PhoneCall {
     for (const id of (this.agent.transfer_agent_ids || []).slice(0, 10)) {
       if (id === this.agent.id) continue;
       const a = await this.d.store.agents.get(this.agent.school_id, id);   // same school only
-      if (a && a.status === "active" && a.type !== "in_app_assistant") agents.push(a);
+      if (a && a.status === "active" && !["in_app_assistant", "student_assistant"].includes(a.type)) agents.push(a);
     }
     return { agents, human: this.mode === "after_hours" || this.mode === "missed_transfer" ? "" : this.agent.transfer_number || "" };
   }

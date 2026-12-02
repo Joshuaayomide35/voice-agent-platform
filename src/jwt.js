@@ -63,8 +63,12 @@ function createVerifier({ publicKeyPem, issuer, audience, clockSkewSec = 30, max
     if ((typeof sub !== "string" && typeof sub !== "number") || String(sub) === "") throw new TokenError("no_subject");
     if ((typeof schoolId !== "string" && typeof schoolId !== "number") || String(schoolId) === "") throw new TokenError("no_school");
 
+    // portal "student": the student portal (Nicky for students). The subject is
+    // kept apart from admin ids so a student never shares an admin's history.
+    const student = c.portal === "student";
     return {
-      sub: String(sub),
+      sub: (student ? "student:" : "") + String(sub),
+      audience: student ? "student" : "admin",
       schoolId: String(schoolId),
       username: typeof c.username === "string" ? c.username.slice(0, 200) : "",
       level: ["new", "experienced"].includes(c.level) ? c.level : null,
@@ -97,6 +101,8 @@ function createTestTokens(audience) {
       const now = Math.floor(Date.now() / 1000);
       const more = {};
       if (extra.agentId && extra.platformSchoolId) { more.agentId = String(extra.agentId); more.platformSchoolId = String(extra.platformSchoolId); }
+      if (extra.portal === "student") more.portal = "student";
+      if (extra.firstName) more.firstName = String(extra.firstName).slice(0, 60);
       const head = enc({ alg: "RS256", typ: "JWT" }) + "." + enc({ iss: TEST_ISSUER, aud: audience, sub: "settings-test:" + adminName, username: "", schoolId: "__settings_test__", iat: now, exp: now + minutes * 60, ...more });
       return head + "." + crypto.sign("RSA-SHA256", Buffer.from(head), privateKey).toString("base64url");
     },

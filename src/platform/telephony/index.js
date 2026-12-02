@@ -427,7 +427,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     return o;
   }
   async function checkRefs(sid, o) {
-    if (o.agent_id) { const a = await store.agents.get(sid, o.agent_id); if (!a) throw bad(400, "That agent is not in this school."); if (a.type === "in_app_assistant") throw bad(400, "The in-app assistant cannot take phone calls."); }
+    if (o.agent_id) { const a = await store.agents.get(sid, o.agent_id); if (!a) throw bad(400, "That agent is not in this school."); if (["in_app_assistant", "student_assistant"].includes(a.type)) throw bad(400, "Chat assistants can't take phone calls."); }
     if (o.phone_number_id && !(await tel.numbers.get(sid, o.phone_number_id))) throw bad(400, "That number is not in this school.");
   }
 
@@ -583,7 +583,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
         const to = e164(b.to);
         if (!E164.test(to)) throw bad(400, "Enter the number to call in international format, like +15551234567.");
         const agent = b.agent_id && await store.agents.get(sid, b.agent_id);
-        if (!agent || agent.type === "in_app_assistant") throw bad(400, "Pick an agent for the call.");
+        if (!agent || ["in_app_assistant", "student_assistant"].includes(agent.type)) throw bad(400, "Pick an agent for the call.");
         const number = b.phone_number_id && await tel.numbers.get(sid, b.phone_number_id);
         if (!number || number.status !== "active") throw bad(400, "Pick one of this school's active numbers to call from.");
         const call = await placeCall({ schoolId: sid, agent, number, to, user: actor, isTest: b.test !== false, base: configuredBase || baseOf(req) });

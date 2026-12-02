@@ -133,7 +133,7 @@ function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
     if (!open) return;
     setF(toForm(campaign)); setFile(null); setError(null);
     Promise.all([get(`${P}/agents`), get(`${P}/phone-numbers`)]).then(([a, n]) => {
-      setAgents(a.agents.filter((x) => x.type !== "in_app_assistant")); setNumbers(n.numbers.filter((x) => x.status === "active"));
+      setAgents(a.agents.filter((x) => !["in_app_assistant", "student_assistant"].includes(x.type))); setNumbers(n.numbers.filter((x) => x.status === "active"));
     }).catch(setError);
   }, [open]); // eslint-disable-line
 

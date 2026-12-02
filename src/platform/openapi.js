@@ -32,7 +32,7 @@ function openapi(base) {
   const schemas = {
     Error: { type: "object", properties: { error: { type: "object", properties: { code: { type: "string" }, message: { type: "string" }, problems: { type: "array", items: { type: "string" } } }, required: ["code", "message"] } } },
     Agent: { type: "object", properties: {
-      id: { type: "string", format: "uuid" }, name: { type: "string" }, type: { type: "string", enum: ["sales", "service", "onboarding", "reminders", "all_in_one", "in_app_assistant", "custom"] },
+      id: { type: "string", format: "uuid" }, name: { type: "string" }, type: { type: "string", enum: ["sales", "service", "onboarding", "reminders", "all_in_one", "in_app_assistant", "student_assistant", "custom"] },
       status: { type: "string", enum: ["active", "paused"] }, provider: { type: "string", enum: ["grok", "openai"] }, fallback_provider: { type: "string" },
       voice: { type: "string" }, openai_voice: { type: "string" }, language: { type: "string" }, speed: { type: "number" }, max_minutes: { type: "integer" },
       greeting: { type: "string" }, instructions: { type: "string" }, working_hours: { type: ["object", "null"] }, after_hours_message: { type: "string" },

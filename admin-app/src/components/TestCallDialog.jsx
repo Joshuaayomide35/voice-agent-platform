@@ -24,7 +24,7 @@ export default function TestCallDialog({ open, onClose, P, defaults = {}, onPlac
     if (!open) return;
     setError(null); setPlaced(null); setTo("");
     Promise.all([get(`${P}/agents`), get(`${P}/phone-numbers`)]).then(([a, n]) => {
-      const phoneAgents = a.agents.filter((x) => x.type !== "in_app_assistant" && x.status === "active");
+      const phoneAgents = a.agents.filter((x) => !["in_app_assistant", "student_assistant"].includes(x.type) && x.status === "active");
       const lines = n.numbers.filter((x) => x.status === "active");
       setAgents(phoneAgents); setNumbers(lines);
       setAgentId(defaults.agentId || (phoneAgents[0] && phoneAgents[0].id) || "");

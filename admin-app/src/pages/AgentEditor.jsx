@@ -44,7 +44,7 @@ export default function AgentEditor() {
   const [peers, setPeers] = useState([]);
   const [kbDocs, setKbDocs] = useState(null);   // guides this agent can attach
   useEffect(() => { get(`${P}/knowledge`).then((r) => setKbDocs(r.docs)).catch(() => setKbDocs([])); }, [P]);
-  useEffect(() => { get(`/schools/${me.schoolId}/agents`).then((r) => setPeers(r.agents.filter((a) => a.id !== id && a.type !== "in_app_assistant"))).catch(() => {}); }, [id]); // eslint-disable-line
+  useEffect(() => { get(`/schools/${me.schoolId}/agents`).then((r) => setPeers(r.agents.filter((a) => a.id !== id && !["in_app_assistant", "student_assistant"].includes(a.type)))).catch(() => {}); }, [id]); // eslint-disable-line
 
   useEffect(() => {
     get(P).then((r) => { setSaved(r.agent); setDraft(pick(r.agent)); setVersions(r.versions); }).catch(setError);
@@ -127,7 +127,7 @@ export default function AgentEditor() {
               </AccordionContent>
             </AccordionItem>
 
-            {saved.type !== "in_app_assistant" && (
+            {!["in_app_assistant", "student_assistant"].includes(saved.type) && (
               <AccordionItem value="phone" className="border-b-0 border-t">
                 <AccordionTrigger icon={PhoneForwarded}>Phone & transfers</AccordionTrigger>
                 <AccordionContent className="space-y-4">
@@ -193,6 +193,7 @@ export default function AgentEditor() {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        {saved.type === "student_assistant" && <Button asChild variant="outline" size="sm"><a href="/student-portal" target="_blank" rel="noopener">Open student portal</a></Button>}
         {editable && <Button variant="outline" size="sm" onClick={() => setTesting(true)}><Play />Test agent</Button>}
         {editable && <Button size="sm" onClick={save} disabled={!dirty || busy}>{busy ? "Saving…" : "Save"}</Button>}
       </div>

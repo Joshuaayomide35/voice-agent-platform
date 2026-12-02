@@ -141,3 +141,27 @@ admin sets.
   out of Analytics.
 - The Postman collection has every request with example bodies; set the
   `baseUrl` and `apiKey` variables.
+
+## Nicky in the student portal
+
+Nicky can also sit inside the student portal. Each school has a **Student assistant** agent
+(Agents page, tagged "Student portal"): its prompt, voice, language and guides are edited like
+any agent. It never takes phone calls and can't be deleted (pause it instead).
+
+To open it from the portal, the CRM signs the same short-lived Nicky token as for admins, with:
+
+| Claim | Value |
+|---|---|
+| `portal` | `"student"` |
+| `sub` | the student's id in the CRM |
+| `schoolId` | the CRM school id |
+| `firstName` | the student's first name (optional) |
+
+Student ids are kept apart from admin ids, so a student never shares an admin's chat history.
+The portal page passes Nicky the student's own actions in `window.NickyConfig.actions`
+(for example `book_lesson`, `reschedule_lesson`, `cancel_lesson`); `run()` calls the portal's
+own API with the student's login, so the portal decides what the student may do.
+Set `includeTableRows: true` so Nicky can read the student's own lessons and payments.
+
+A working sample is at `/student-portal` when `PREVIEW_MODE=1` or `STUDENT_PORTAL_DEMO=1`
+(students `ava` and `liam`, password `student-demo-1`).

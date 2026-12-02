@@ -1,6 +1,6 @@
 export const TYPE_LABEL = {
   sales: "Sales", service: "Customer Service", onboarding: "Onboarding", reminders: "Reminders",
-  all_in_one: "All-in-one", in_app_assistant: "In-app assistant", custom: "Custom",
+  all_in_one: "All-in-one", in_app_assistant: "In-app assistant", student_assistant: "Student assistant", custom: "Custom",
 };
 export const PROVIDER_LABEL = { grok: "Grok", openai: "OpenAI", none: "None" };
 export const LANGUAGES = [
