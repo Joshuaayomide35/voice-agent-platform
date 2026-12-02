@@ -840,9 +840,12 @@
     renameStatic(ui.title || c.agentName);
     $("avatar").textContent = (ui.title || c.agentName || "N").trim().charAt(0).toUpperCase();
     document.title = (ui.title || "Nicky") + " help assistant";
-    if (ui.welcome && !POPOUT) $("welcomeText").textContent = ui.welcome;
+    // The host page may set its own welcome line and chips (?welcome=, ?chip=).
+    const clip = (s, n) => String(s || "").replace(/[\u0000-\u001F<>]/g, "").trim().slice(0, n);
+    const hostWelcome = clip(QS.get("welcome"), 300), hostChips = QS.getAll("chip").map((s) => clip(s, 80)).filter(Boolean).slice(0, 4);
+    if ((hostWelcome || ui.welcome) && !POPOUT) $("welcomeText").textContent = hostWelcome || ui.welcome;
     const chips = $("chips");
-    (ui.suggestions || []).forEach((s) => {
+    (hostChips.length ? hostChips : ui.suggestions || []).forEach((s) => {
       const b = el("button", "chip", s); b.type = "button";
       b.onclick = () => { ensureAudio(); sendText(s); };
       chips.appendChild(b);

@@ -109,6 +109,8 @@
       navigate: function (id) { location.hash = id; },
       scanRoot: "main",
       accent: "#167248",
+      welcome: "Hi " + data.student.first + "! Ask me about your lessons, book or move a lesson, or ask anything about your course.",
+      suggestions: ["When is my next lesson?", "Book a lesson this Saturday", "How many hours do I have left?", "What do I bring to the road test?"],
       includeTableRows: true,   // Nicky reads this student's own lessons and payments
       actions: [{
         name: "book_lesson", label: "Book a lesson",

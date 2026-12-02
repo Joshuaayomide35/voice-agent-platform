@@ -153,7 +153,11 @@
     frame.title = "Nicky help assistant";
     frame.allow = "microphone; autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write";
     frame.setAttribute("allowfullscreen", "");
-    frame.src = AGENT + "/widget/";
+    // Optional welcome line and suggestion chips from the host page (e.g. the student portal).
+    var q = [];
+    if (typeof cfg.welcome === "string" && cfg.welcome) q.push("welcome=" + encodeURIComponent(cfg.welcome.slice(0, 300)));
+    if (Array.isArray(cfg.suggestions)) cfg.suggestions.slice(0, 4).forEach(function (s) { if (typeof s === "string" && s) q.push("chip=" + encodeURIComponent(s.slice(0, 80))); });
+    frame.src = AGENT + "/widget/" + (q.length ? "?" + q.join("&") : "");
     panel.appendChild(frame);
   }
 
