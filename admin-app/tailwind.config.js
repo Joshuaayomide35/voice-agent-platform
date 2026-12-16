@@ -19,9 +19,11 @@ export default {
         muted: { DEFAULT: "hsl(var(--muted))", foreground: "hsl(var(--muted-foreground))" },
         accent: { DEFAULT: "hsl(var(--accent))", foreground: "hsl(var(--accent-foreground))" },
         popover: { DEFAULT: "hsl(var(--popover))", foreground: "hsl(var(--popover-foreground))" },
-        // Brand: road-sign green. Primary actions, active navigation, focus, selection.
-        brand: { 50: "#EDF7F1", 100: "#D3ECDD", 200: "#A8D8BC", 300: "#72BD93", 500: "#1E8A57", 600: "#167248", 700: "#115C3A", 800: "#0D472D", 900: "#08301E" },
-        success: "#16A34A",
+        // Brand: DSS blue (from the DrivingSchoolSoftware.com logo). Primary actions, active navigation, focus, selection.
+        brand: { 50: "#F0F5F9", 100: "#DBE7F0", 200: "#B2CCE0", 300: "#7AA7C8", 500: "#2E74A9", 600: "#005696", 700: "#00477B", 800: "#003963", 900: "#002948" },
+        // DSS green (logo #46A73F), deepened to #388632 so it stays readable as text on white.
+        dssgreen: { DEFAULT: "#46A73F", text: "#388632" },
+        success: "#388632",
         danger: "#DC2626",
         warning: "#D97706",
       },

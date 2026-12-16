@@ -79,7 +79,7 @@ function openapi(base) {
 
   return {
     openapi: "3.1.0",
-    info: { title: "Voice Agent Platform API", version: "1.0.0",
+    info: { title: "DSS Voice API", version: "1.0.0",
       description: "JSON API for driving schools' CRMs: manage agents and knowledge, start calls and campaigns, read results. Every key belongs to one school and can only see that school.\n\n" +
         "**Authentication:** `Authorization: Bearer sk_live_...` (create keys in CRM & API → API Keys). Platform keys (scope `schools:write`) send `X-School-Id` to act in a school.\n\n**Errors:** `{ \"error\": { \"code\", \"message\" } }` with an HTTP status." },
     servers: [{ url: base }],
@@ -151,7 +151,7 @@ function postman(base) {
     }
   }
   return {
-    info: { name: "Voice Agent Platform API v1", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json", description: spec.info.description },
+    info: { name: "DSS Voice API v1", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json", description: spec.info.description },
     auth: { type: "bearer", bearer: [{ key: "token", value: "{{apiKey}}", type: "string" }] },
     variable: [{ key: "baseUrl", value: base }, { key: "apiKey", value: "sk_live_..." }],
     item: Object.entries(byTag).map(([name, item]) => ({ name, item })),

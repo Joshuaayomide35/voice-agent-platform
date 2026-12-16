@@ -4,7 +4,7 @@
 //   RESEND_API_KEY      Resend (https://resend.com)
 //   SENDGRID_API_KEY    SendGrid
 //   SMTP_URL            smtp(s)://user:pass@host:port   (needs the optional "nodemailer" package)
-// From: ALERT_FROM_EMAIL (e.g. "Voice Agents <alerts@danubenet.com>").
+// From: ALERT_FROM_EMAIL (e.g. "DSS Voice <alerts@danubenet.com>").
 // With none set, alerts are only written to platform.notification_log (status
 // "logged") so the preview shows exactly what would have been sent.
 // Who gets them: the school's list (School Settings > Notifications) and
@@ -27,7 +27,7 @@ function createNotifier({ pool, secrets, fetchImpl = globalThis.fetch, appUrl = 
 
   async function deliver(to, subject, text) {
     const p = await provider();
-    const from = process.env.ALERT_FROM_EMAIL || "Voice Agents <alerts@localhost>";
+    const from = process.env.ALERT_FROM_EMAIL || "DSS Voice <alerts@localhost>";
     if (!p) return { status: "logged", provider: null };
     if (p === "resend") {
       const r = await fetchImpl("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + (await val("RESEND_API_KEY")), "Content-Type": "application/json" }, body: JSON.stringify({ from, to, subject, text }) });
@@ -93,7 +93,7 @@ function createNotifier({ pool, secrets, fetchImpl = globalThis.fetch, appUrl = 
   async function sendTest(schoolId, to) {
     const list = (Array.isArray(to) ? to : [to]).filter((e) => EMAIL.test(e));
     if (!list.length) throw Object.assign(new Error("bad"), { status: 400, problems: ["Add at least one email address first."] });
-    const subject = "Test alert from Voice Agents";
+    const subject = "Test alert from DSS Voice";
     const body = "This is a test. Callback and needs-attention alerts for this school will arrive like this.";
     let res;
     try { res = await deliver(list, subject, body); } catch (e) { res = { status: "failed", provider: await provider(), error: String(e.message).slice(0, 200) }; }

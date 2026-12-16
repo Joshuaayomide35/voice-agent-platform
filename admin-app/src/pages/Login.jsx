@@ -14,7 +14,7 @@ export function AuthFrame({ title, description, children }) {
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-2">
           <BrandMark className="h-7 w-7" />
-          <span className="text-sm font-semibold">Voice Agents</span>
+          <span className="text-sm font-semibold">DSS Voice</span>
         </div>
         <div className="rounded-md border border-zinc-200 bg-white p-6">
           <h1 className="text-lg font-semibold">{title}</h1>
