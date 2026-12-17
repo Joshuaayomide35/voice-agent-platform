@@ -12,9 +12,8 @@ export function AuthFrame({ title, description, children }) {
   return (
     <div className="flex min-h-full items-center justify-center bg-zinc-50 px-4 py-10">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-2">
-          <BrandMark className="h-7 w-7" />
-          <span className="text-sm font-semibold">DSS Voice</span>
+        <div className="mb-6 flex items-center">
+          <BrandMark size="md" />
         </div>
         <div className="rounded-md border border-zinc-200 bg-white p-6">
           <h1 className="text-lg font-semibold">{title}</h1>

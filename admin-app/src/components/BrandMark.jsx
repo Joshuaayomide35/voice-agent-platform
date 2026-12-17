@@ -1,11 +1,14 @@
-// DSS Voice mark: a road that turns into a voice wave, in DSS blue and green.
-export default function BrandMark({ className = "h-6 w-6" }) {
+import dssLogo from "@/assets/dss-logo.png";
+
+// DSS Voice lockup: the DrivingSchoolSoftware.com logo (the client's own file) with the product name beside it.
+// size "sm" for the sidebar, "md" for sign-in pages.
+export default function BrandMark({ size = "sm" }) {
+  const h = size === "md" ? "h-7" : "h-[22px]";
   return (
-    <svg viewBox="0 0 24 24" className={className} role="img" aria-label="DSS Voice">
-      <rect width="24" height="24" rx="6" fill="#005696" />
-      <path d="M5 16.5 L9 7.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-      <path d="M12 14.5 V9.5 M15.5 16.5 V7.5 M19 13.5 V10.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-      <path d="M9 7.5 L12 14.5" stroke="#46A73F" strokeWidth="2" strokeLinecap="round" />
-    </svg>
+    <span className="inline-flex items-center gap-2.5">
+      <img src={dssLogo} alt="DrivingSchoolSoftware.com" className={h + " w-auto select-none"} draggable="false" />
+      <span className="h-4 w-px bg-zinc-300" aria-hidden="true" />
+      <span className={(size === "md" ? "text-base" : "text-sm") + " font-semibold text-brand-600"}>Voice</span>
+    </span>
   );
 }
