@@ -195,6 +195,27 @@ function createStore({ connectionString, pool, poolMax = 10 }) {
                          ORDER BY lower(s.name) LIMIT 500`, [String(search).slice(0, 100)]);
       return r.rows.map(schoolRow);
     },
+    // Delete a school for good: every platform row that belongs to it goes with it (ON DELETE
+    // CASCADE), its Nicky history (keyed by the CRM school id) too. The audit log keeps its
+    // entries with the school id cleared. Returns the deleted school, or null.
+    async deleteSchool(id) {
+      const c = await pool.connect();
+      try {
+        await c.query("BEGIN");
+        const r = await c.query(`SELECT ${SCHOOL_COLS} FROM platform.schools WHERE id = $1 FOR UPDATE`, [id]);
+        if (!r.rows[0]) { await c.query("ROLLBACK"); return null; }
+        const crm = r.rows[0].crm_school_id;
+        if (crm) {
+          for (const t of ["nicky.messages", "nicky.conversations", "nicky.usage_daily", "nicky.user_profiles"]) {
+            const exists = await c.query("SELECT to_regclass($1) AS t", [t]);
+            if (exists.rows[0].t) await c.query(`DELETE FROM ${t} WHERE school_id = $1`, [crm]);
+          }
+        }
+        await c.query("DELETE FROM platform.schools WHERE id = $1", [id]);
+        await c.query("COMMIT");
+        return schoolRow(r.rows[0]);
+      } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
+    },
     async createSchool({ name, crm_school_id = null, timezone, features: f, working_hours }) {
       const r = await q(`INSERT INTO platform.schools (id, name, crm_school_id, timezone, features, working_hours)
                          VALUES ($1,$2,$3,coalesce($4,'America/New_York'),$5,$6) RETURNING ${SCHOOL_COLS}`,

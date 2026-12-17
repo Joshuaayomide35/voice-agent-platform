@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, MoreHorizontal, Plus } from "lucide-react";
-import { get, post, patch, formatTime } from "@/lib/api";
+import { get, post, patch, api, formatTime } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { FEATURES } from "@/lib/options";
 import { PageHeader, Problems } from "@/layout/Shell";
@@ -28,6 +28,7 @@ export default function Schools() {
   const [editing, setEditing] = useState(null); // null | "new" | school
   const [confirm, setConfirm] = useState(null); // school to pause/resume
   const [invite, setInvite] = useState(null);
+  const [deleting, setDeleting] = useState(null); // paused school to delete for good
 
   const load = async () => { try { setSchools((await get("/admin/schools")).schools); } catch (e) { setError(e); } };
   useEffect(() => { load(); }, []);
@@ -86,6 +87,7 @@ export default function Schools() {
                     <DropdownMenuItem onSelect={() => openAs(s)}>View as school</DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem destructive={s.status === "active"} onSelect={() => setConfirm(s)}>{s.status === "active" ? "Pause school" : "Resume school"}</DropdownMenuItem>
+                    {s.status === "paused" && <DropdownMenuItem destructive onSelect={() => setDeleting(s)}>Delete school</DropdownMenuItem>}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </TableCell>
@@ -123,6 +125,8 @@ export default function Schools() {
           </AlertDialogContent>
         )}
       </AlertDialog>
+
+      <DeleteSchoolDialog school={deleting} onClose={() => setDeleting(null)} onDeleted={async () => { setDeleting(null); await load(); }} />
 
       <InviteLink invite={invite && invite.invite} email={invite && invite.email} onClose={() => setInvite(null)} />
     </div>
@@ -224,5 +228,44 @@ function SchoolSheet({ school, onClose, onSaved, onViewAs }) {
         </form>
       </SheetContent>
     </Sheet>
+  );
+}
+
+// Delete a paused school for good. The name has to be typed back, so it can't happen by a slip.
+function DeleteSchoolDialog({ school, onClose, onDeleted }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => { setTyped(""); setError(null); setBusy(false); }, [school]);
+  const matches = school && typed.trim() === school.name;
+  async function run(e) {
+    e.preventDefault();
+    if (!matches) return;
+    setBusy(true); setError(null);
+    try { await api("DELETE", `/admin/schools/${school.id}`, { confirm_name: typed.trim() }); await onDeleted(); }
+    catch (err) { setError(err); setBusy(false); }
+  }
+  return (
+    <AlertDialog open={!!school} onOpenChange={(o) => !o && onClose()}>
+      {school && (
+        <AlertDialogContent>
+          <form onSubmit={run} className="space-y-4">
+            <AlertDialogTitle>Delete {school.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes the school and everything in it for good: its agents, knowledge base, phone numbers, calls, campaigns and team logins. It can't be undone. The audit log keeps a record that it was deleted.
+            </AlertDialogDescription>
+            <div className="space-y-1.5">
+              <Label htmlFor="del-school-name">Type <span className="font-medium text-zinc-900">{school.name}</span> to confirm</Label>
+              <Input id="del-school-name" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            </div>
+            <Problems error={error} />
+            <AlertDialogFooter>
+              <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
+              <Button type="submit" variant="destructive" disabled={!matches || busy}>{busy ? "Deleting…" : "Delete school"}</Button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogContent>
+      )}
+    </AlertDialog>
   );
 }

@@ -365,6 +365,19 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
           await auditCtx(sid, action, "school", sid, before, input);
           return send(res, 200, { school: s });
         }
+        // Delete for good. Only a paused school, and only when the exact name is typed back.
+        if (parts.length === 3 && m === "DELETE") {
+          const before = await store.school.get(sid);
+          if (!before) return send(res, 404, { error: "not_found" });
+          if (before.status !== "paused") throw bad(409, "Pause the school before you delete it.");
+          const body = await readBody(req);
+          if (String(body.confirm_name || "").trim() !== before.name) throw bad(400, "Type the school's name exactly to delete it.");
+          const gone = await store.platform.deleteSchool(sid);
+          if (!gone) return send(res, 404, { error: "not_found" });
+          fs.rmSync(path.join(mediaDir, sid), { recursive: true, force: true });
+          await auditCtx(null, "school.deleted", "school", sid, { name: before.name, crm_school_id: before.crm_school_id }, null);
+          return send(res, 200, { deleted: { id: sid, name: before.name } });
+        }
       }
       if (parts[1] === "view-as") {
         if (m === "POST") {
