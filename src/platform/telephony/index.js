@@ -153,6 +153,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
       try {
         const school = await store.school.get(c.school_id);
         if (!school || school.status !== "active") continue;   // the platform admin may run a campaign for a school whose switch is off
+        if (school.minutes_enabled && Number(school.minutes_balance) <= 0) continue;   // no minutes left: the campaign waits until more are added
         if (!campaignWindow(c, school.timezone, now()).ok) continue;
         const agent = c.agent_id && await store.agents.get(c.school_id, c.agent_id);
         const number = c.phone_number_id && await tel.numbers.get(c.school_id, c.phone_number_id);
