@@ -13,6 +13,7 @@ const { OPENAI_VOICES } = require("../providers");
 const { toGuide } = require("../kb-docs");
 const { cleanName, kindOf } = require("../kb-media");
 const { cleanFlow, cleanKnowledge, starterFlow, blankFlow } = require("./flow");
+const { importAgent, exportAgent } = require("./agent-import");
 const { cleanSettings, agentWebhookSecret } = require("./agent-settings");
 
 const MEDIA_MAX = 50 * 1024 * 1024, DOC_MAX = 20 * 1024 * 1024;
@@ -241,6 +242,20 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         await audit("agent.created", "agent", a.id, null, { name: a.name, type: a.type });
         return send(res, 201, { agent: a });
       }
+      // Import from a JSON file (Retell, Vapi, ElevenLabs or DSS Voice). preview: true only reports.
+      if (id === "import" && !sub2 && m === "POST") {
+        const b = await readBody(req);
+        const r = importAgent(b.file);
+        const input = { ...agentInput({ ...r.input, name: str(b.name, 80) || r.name }, { partial: true }), type: "custom" };
+        if (input.mode === "flow" && !input.flow) throw bad(400, "The flow in this file has no steps.");
+        if (input.mode !== "flow") delete input.flow;
+        const report = { source: r.source, name: input.name, mode: input.mode || "single_prompt", brought: r.brought, skipped: r.skipped };
+        if (b.preview) return send(res, 200, { preview: report });
+        await checkKnowledge(sid, null, input);
+        const a = await store.agents.create(sid, { ...input, note: `Imported from ${r.source}` }, actor);
+        await audit("agent.imported", "agent", a.id, null, { name: a.name, source: r.source, skipped: r.skipped.length });
+        return send(res, 201, { agent: a, report });
+      }
       if (!id) return send(res, 404, { error: "not_found" });
       const agent = await mustAgent(sid, id);
       if (!sub2 && m === "GET") return send(res, 200, { agent, versions: await store.agents.versions(sid, id) });
@@ -270,6 +285,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         await audit(b.status === "paused" ? "agent.paused" : "agent.resumed", "agent", id, { status: agent.status }, { status: b.status });
         return send(res, 200, { agent: a });
       }
+      if (sub2 === "export" && m === "GET") return send(res, 200, { file: exportAgent(agent) });
       if (sub2 === "copy" && m === "POST") {
         const { id: _i, school_id, status, version, created_at, updated_at, ...fields } = agent;
         const a = await store.agents.create(sid, { ...fields, type: CHAT_TYPES.includes(agent.type) ? "custom" : agent.type, name: ("Copy of " + agent.name).slice(0, 80), note: `Copied from ${agent.name} v${agent.version}` }, actor);

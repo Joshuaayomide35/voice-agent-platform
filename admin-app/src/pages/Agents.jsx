@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow, FilePlus2, LayoutTemplate } from "lucide-react";
+import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow, FilePlus2, LayoutTemplate, Upload, Check, Minus, FileJson } from "lucide-react";
 import { get, post, del, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { PROVIDER_LABEL, voiceOf, cap, isBuiltIn, BUILT_IN_WHERE, BUILT_IN_JOB } from "@/lib/agents";
@@ -25,6 +25,7 @@ export default function Agents() {
   const [error, setError] = useState(null);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [importing, setImporting] = useState(false);
 
   const load = () => get(`${P}/agents`).then((r) => setAgents(r.agents)).catch(setError);
   useEffect(() => { load(); }, [me.schoolId]); // eslint-disable-line
@@ -44,6 +45,7 @@ export default function Agents() {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />
           <Input className="pl-8" placeholder="Search agents" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        {editable && <Button variant="outline" onClick={() => setImporting(true)}><Upload />Import</Button>}
         {editable && <Button onClick={() => setCreating(true)}><Plus />Create agent</Button>}
       </PageHeader>
       <div className="mb-3"><Problems error={error} /></div>
@@ -58,6 +60,7 @@ export default function Agents() {
         </section>
       )}
 
+      <ImportDialog open={importing} onClose={() => setImporting(false)} onImported={(a) => { setImporting(false); nav(`/agents/${a.id}`); }} P={P} />
       <TemplateDialog open={creating} onClose={() => setCreating(false)} onCreated={(a) => { setCreating(false); nav(`/agents/${a.id}`); }} P={P} />
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         {deleting && (
@@ -116,6 +119,7 @@ function AgentTable({ rows, empty, builtIn = false, nav, editable, act, P, onDel
                 <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${a.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => nav(`/agents/${a.id}`)}>{editable ? "Edit" : "View"}</DropdownMenuItem>
+                  {!builtIn && <DropdownMenuItem onSelect={() => act(() => downloadAgent(P, a))}>Export JSON</DropdownMenuItem>}
                   {editable && <>
                     {!builtIn && <DropdownMenuItem onSelect={() => act(async () => { const r = await post(`${P}/agents/${a.id}/copy`); nav(`/agents/${r.agent.id}`); })}>Copy</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => act(() => post(`${P}/agents/${a.id}/status`, { status: a.status === "active" ? "paused" : "active" }))}>{a.status === "active" ? "Pause" : "Resume"}</DropdownMenuItem>
@@ -129,6 +133,105 @@ function AgentTable({ rows, empty, builtIn = false, nav, editable, act, P, onDel
         {empty && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-10 text-center text-zinc-500">{empty}</TableCell></TableRow>}
       </TableBody>
     </Table>
+  );
+}
+
+// Export JSON: the agent as a DSS Voice file another school can import.
+async function downloadAgent(P, a) {
+  const r = await get(`${P}/agents/${a.id}/export`);
+  const blob = new Blob([JSON.stringify(r.file, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = (a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent") + ".json";
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Import: choose a .json file, see what comes over and what doesn't, then create the agent.
+function ImportDialog({ open, onClose, onImported, P }) {
+  const [file, setFile] = useState(null);        // { name, json }
+  const [preview, setPreview] = useState(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => { if (open) { setFile(null); setPreview(null); setName(""); setError(null); setBusy(false); } }, [open]);
+
+  async function choose(f) {
+    setError(null); setPreview(null); setFile(null);
+    if (!f) return;
+    if (f.size > 500 * 1024) return setError(new Error("This file is larger than 500 KB. Export one agent at a time."));
+    let json;
+    try { json = JSON.parse(await f.text()); } catch (_) { return setError(new Error("This file isn't valid JSON. Choose the .json file you exported.")); }
+    setBusy(true);
+    try {
+      const r = await post(`${P}/agents/import`, { file: json, preview: true });
+      setFile({ name: f.name, json }); setPreview(r.preview); setName(r.preview.name);
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  async function run(e) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { const r = await post(`${P}/agents/import`, { file: file.json, name: name.trim() || undefined }); onImported(r.agent); }
+    catch (err) { setError(err); setBusy(false); }
+  }
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogTitle>Import agent</DialogTitle>
+        <DialogDescription>Choose a .json file exported from Retell, Vapi, ElevenLabs or DSS Voice. You'll see what comes over before anything is saved.</DialogDescription>
+        <form onSubmit={run} className="space-y-4">
+          <label className="flex cursor-pointer items-center gap-3 rounded-md border border-dashed border-zinc-300 px-4 py-4 hover:bg-zinc-50 focus-within:ring-2 focus-within:ring-brand-600"
+            onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }}>
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50"><FileJson className="h-4 w-4 text-zinc-500" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{file ? file.name : "Choose a file"}</span>
+              <span className="block text-xs text-zinc-500">{busy && !preview ? "Reading the file…" : file ? "Choose another file to replace it" : "Or drop it here. JSON, up to 500 KB."}</span>
+            </span>
+            <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => { choose(e.target.files[0]); e.target.value = ""; }} />
+          </label>
+
+          {preview && (
+            <>
+              <div className="grid grid-cols-[110px_1fr] gap-y-1 text-sm">
+                <span className="text-zinc-500">From</span><span>{preview.source}</span>
+                <span className="text-zinc-500">Becomes</span><span>{preview.mode === "flow" ? "Conversational flow agent" : "Single prompt agent"}</span>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="imp-name">Agent name</Label>
+                <Input id="imp-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div className="max-h-64 overflow-y-auto rounded-md border border-zinc-200">
+                {preview.skipped.length > 0 && <ImportList title={`Doesn't come over (${preview.skipped.length})`} items={preview.skipped} icon={Minus} />}
+                <ImportList title={`Comes over (${preview.brought.length})`} items={preview.brought.map((b) => ({ what: b }))} icon={Check} border={preview.skipped.length > 0} />
+              </div>
+              <p className="text-xs text-zinc-500">It's saved as a new agent with no phone number. Check it in the editor and run a test call before you put it on a number.</p>
+            </>
+          )}
+          <Problems error={error} />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={!preview || busy}>{busy && preview ? "Importing…" : "Import agent"}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ImportList({ title, items, icon: Icon, border }) {
+  return (
+    <section className={border ? "border-t border-zinc-200" : ""}>
+      <h3 className="sticky top-0 border-b border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-600">{title}</h3>
+      <ul className="divide-y divide-zinc-100">
+        {items.map((it, i) => (
+          <li key={i} className="flex gap-2 px-3 py-1.5 text-sm">
+            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
+            <span className="min-w-0"><span className="text-zinc-900">{it.what}</span>{it.why && <span className="block text-xs text-zinc-500">{it.why}</span>}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

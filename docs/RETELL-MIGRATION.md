@@ -1,5 +1,12 @@
 # Moving Core Driving School from Retell (side-by-side test)
 
+**Quickest way:** in Retell, open the agent and click Export. In DSS Voice, go to
+Agents → Import and choose that file. You see what comes over (prompt or
+conversation flow, welcome message, voice, language, call settings, functions,
+transfer number, post-call fields) and what doesn't, with the reason, before
+anything is saved. Vapi and ElevenLabs exports, and DSS Voice's own
+"Export JSON", import the same way. The steps below are the older script route.
+
 Goal: run Core Driving School's current Retell agent on the platform, on a
 separate **test number**, while the live Retell number keeps working. Switch
 the real number over only after both have been compared.
