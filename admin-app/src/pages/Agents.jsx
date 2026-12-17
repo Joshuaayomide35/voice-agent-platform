@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow, FilePlus2, LayoutTemplate } from "lucide-react";
 import { get, post, del, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
-import { PROVIDER_LABEL, voiceOf, cap } from "@/lib/agents";
+import { PROVIDER_LABEL, voiceOf, cap, isBuiltIn, BUILT_IN_WHERE, BUILT_IN_JOB } from "@/lib/agents";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,10 +30,16 @@ export default function Agents() {
   useEffect(() => { load(); }, [me.schoolId]); // eslint-disable-line
   const act = async (fn) => { setError(null); try { await fn(); await load(); } catch (e) { setError(e); } };
   const shown = useMemo(() => (agents || []).filter((a) => !q.trim() || a.name.toLowerCase().includes(q.trim().toLowerCase())), [agents, q]);
+  const own = shown.filter((a) => !isBuiltIn(a));
+  const builtIn = shown.filter(isBuiltIn);
+  const ownCount = (agents || []).filter((a) => !isBuiltIn(a)).length;
+  const builtInCount = (agents || []).length - ownCount;
+  const summary = agents ? `${ownCount} ${ownCount === 1 ? "agent" : "agents"}` + (builtInCount ? `, plus ${builtInCount} built-in ${builtInCount === 1 ? "assistant" : "assistants"}` : "") : " ";
+  const rowProps = { nav, editable, act, P, onDelete: setDeleting };
 
   return (
     <div>
-      <PageHeader title="Agents" description={agents ? `${agents.length} ${agents.length === 1 ? "agent" : "agents"}` : " "}>
+      <PageHeader title="Agents" description={summary}>
         <div className="relative w-56">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />
           <Input className="pl-8" placeholder="Search agents" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -41,52 +47,16 @@ export default function Agents() {
         {editable && <Button onClick={() => setCreating(true)}><Plus />Create agent</Button>}
       </PageHeader>
       <div className="mb-3"><Problems error={error} /></div>
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead>Agent name</TableHead><TableHead>Type</TableHead><TableHead>Voice</TableHead>
-            <TableHead>Phone</TableHead><TableHead>Edited</TableHead><TableHead className="w-10" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {shown.map((a) => (
-            <TableRow key={a.id} className="cursor-pointer" onClick={() => nav(`/agents/${a.id}`)}>
-              <TableCell>
-                <span className="flex items-center gap-2.5">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50"><Bot className="h-4 w-4 text-zinc-500" /></span>
-                  <span className="font-medium">{a.name}</span>
-                  {a.type === "in_app_assistant" && <Tag>In the CRM</Tag>}
-                  {a.type === "student_assistant" && <Tag>Student portal</Tag>}
-                  {a.status === "paused" && <Tag tone="amber">Paused</Tag>}
-                </span>
-              </TableCell>
-              <TableCell className="whitespace-nowrap"><Tag tone={a.mode === "flow" ? "violet" : "blue"}>{a.mode === "flow" ? "Conversation Flow" : "Single Prompt"}</Tag></TableCell>
-              <TableCell className="whitespace-nowrap text-zinc-700"><span className="flex items-center gap-2" title={`${PROVIDER_LABEL[a.provider]} voice`}><VoiceAvatar voice={voiceOf(a)} className="h-6 w-6 text-[11px]" />{cap(voiceOf(a))}</span></TableCell>
-              <TableCell>
-                {(a.phone_numbers || []).length
-                  ? <span className="flex flex-wrap gap-1">{a.phone_numbers.map((n) => <span key={n} className="num rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs text-zinc-700">{n}</span>)}</span>
-                  : <span className="text-zinc-400">-</span>}
-              </TableCell>
-              <TableCell className="num text-zinc-500">{formatTime(a.updated_at)}</TableCell>
-              <TableCell onClick={(e) => e.stopPropagation()}>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${a.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => nav(`/agents/${a.id}`)}>{editable ? "Edit" : "View"}</DropdownMenuItem>
-                    {editable && <>
-                      <DropdownMenuItem onSelect={() => act(async () => { const r = await post(`${P}/agents/${a.id}/copy`); nav(`/agents/${r.agent.id}`); })}>Copy</DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => act(() => post(`${P}/agents/${a.id}/status`, { status: a.status === "active" ? "paused" : "active" }))}>{a.status === "active" ? "Pause" : "Resume"}</DropdownMenuItem>
-                      {!["in_app_assistant", "student_assistant"].includes(a.type) && <><DropdownMenuSeparator /><DropdownMenuItem destructive onSelect={() => setDeleting(a)}>Delete</DropdownMenuItem></>}
-                    </>}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </TableCell>
-            </TableRow>
-          ))}
-          {agents && !shown.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-10 text-center text-zinc-500">{agents.length ? "No agent matches that search." : "No agents yet. Create one from a template."}</TableCell></TableRow>}
-          {!agents && !error && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-10 text-center text-zinc-500">Loading…</TableCell></TableRow>}
-        </TableBody>
-      </Table>
+      <AgentTable rows={own} {...rowProps}
+        empty={!agents ? (error ? null : "Loading…") : ownCount ? (own.length ? null : "No agent matches that search.") : "No agents yet. Create one from a template."} />
+
+      {(builtInCount > 0 && (builtIn.length > 0 || !q.trim())) && (
+        <section className="mt-8" aria-labelledby="built-in-title">
+          <h2 id="built-in-title" className="text-sm font-medium text-zinc-900">Built-in assistants</h2>
+          <p className="mb-3 mt-0.5 text-sm text-zinc-500">Every school gets these. They work in the CRM and the student portal, never on a phone number. You can edit or pause them, not delete them.</p>
+          <AgentTable rows={builtIn} {...rowProps} builtIn empty={builtIn.length ? null : "No built-in assistant matches that search."} />
+        </section>
+      )}
 
       <TemplateDialog open={creating} onClose={() => setCreating(false)} onCreated={(a) => { setCreating(false); nav(`/agents/${a.id}`); }} P={P} />
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
@@ -102,6 +72,63 @@ export default function Agents() {
         )}
       </AlertDialog>
     </div>
+  );
+}
+
+// One table for either section. Built-in rows show where they work instead of a phone number,
+// and their menu only offers what is allowed (edit, pause).
+function AgentTable({ rows, empty, builtIn = false, nav, editable, act, P, onDelete }) {
+  return (
+    <Table className="min-w-[860px] table-fixed">
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead className="w-[32%]">Agent name</TableHead><TableHead className="w-[13%]">Type</TableHead><TableHead className="w-[12%]">Voice</TableHead>
+          <TableHead className="w-[18%]">Where it works</TableHead><TableHead className="w-[21%]">Edited</TableHead><TableHead className="w-10" />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((a) => (
+          <TableRow key={a.id} className="cursor-pointer" onClick={() => nav(`/agents/${a.id}`)}>
+            <TableCell>
+              <span className="flex items-center gap-2.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50"><Bot className="h-4 w-4 text-zinc-500" /></span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2">
+                    <span className="font-medium">{a.name}</span>
+                    {a.status === "paused" && <Tag tone="amber">Paused</Tag>}
+                  </span>
+                  {builtIn && <span className="block text-xs text-zinc-500">{BUILT_IN_JOB[a.type]}</span>}
+                </span>
+              </span>
+            </TableCell>
+            <TableCell className="whitespace-nowrap"><Tag tone={a.mode === "flow" ? "violet" : "blue"}>{a.mode === "flow" ? "Conversation Flow" : "Single Prompt"}</Tag></TableCell>
+            <TableCell className="whitespace-nowrap text-zinc-700"><span className="flex items-center gap-2" title={`${PROVIDER_LABEL[a.provider]} voice`}><VoiceAvatar voice={voiceOf(a)} className="h-6 w-6 text-[11px]" />{cap(voiceOf(a))}</span></TableCell>
+            <TableCell>
+              {builtIn
+                ? <span className="text-zinc-700">{BUILT_IN_WHERE[a.type]}</span>
+                : (a.phone_numbers || []).length
+                  ? <span className="flex flex-wrap gap-1">{a.phone_numbers.map((n) => <span key={n} className="num rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-xs text-zinc-700">{n}</span>)}</span>
+                  : <span className="text-zinc-500">No phone number</span>}
+            </TableCell>
+            <TableCell className="num whitespace-nowrap text-zinc-500">{formatTime(a.updated_at)}</TableCell>
+            <TableCell onClick={(e) => e.stopPropagation()}>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${a.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => nav(`/agents/${a.id}`)}>{editable ? "Edit" : "View"}</DropdownMenuItem>
+                  {editable && <>
+                    {!builtIn && <DropdownMenuItem onSelect={() => act(async () => { const r = await post(`${P}/agents/${a.id}/copy`); nav(`/agents/${r.agent.id}`); })}>Copy</DropdownMenuItem>}
+                    <DropdownMenuItem onSelect={() => act(() => post(`${P}/agents/${a.id}/status`, { status: a.status === "active" ? "paused" : "active" }))}>{a.status === "active" ? "Pause" : "Resume"}</DropdownMenuItem>
+                    {!builtIn && <><DropdownMenuSeparator /><DropdownMenuItem destructive onSelect={() => onDelete(a)}>Delete</DropdownMenuItem></>}
+                  </>}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </TableCell>
+          </TableRow>
+        ))}
+        {empty && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-10 text-center text-zinc-500">{empty}</TableCell></TableRow>}
+      </TableBody>
+    </Table>
   );
 }
 

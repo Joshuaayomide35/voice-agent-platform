@@ -17,3 +17,10 @@ export const TOOL_INFO = [
 ];
 export const voiceOf = (a) => (a.provider === "openai" ? a.openai_voice : a.voice);
 export const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+// Built-in assistants: added to every school by the platform, chat only, never on a phone number,
+// never a knowledge base folder of their own, can be paused but not deleted.
+export const BUILT_IN_TYPES = ["in_app_assistant", "student_assistant"];
+export const isBuiltIn = (a) => BUILT_IN_TYPES.includes(a.type);
+export const BUILT_IN_WHERE = { in_app_assistant: "Inside the CRM", student_assistant: "Student portal" };
+export const BUILT_IN_JOB = { in_app_assistant: "Helps school admins use the CRM", student_assistant: "Answers students in the student portal" };

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isBuiltIn } from "@/lib/agents";
 import { useSearchParams } from "react-router-dom";
 import { Upload, Plus, MoreHorizontal, FileText, Image as ImageIcon, Film, FileType, Bot, Users, Globe } from "lucide-react";
 import { get, post, patch, del, upload, formatTime, fileUrl } from "@/lib/api";
@@ -42,7 +43,7 @@ export default function Knowledge({ mode = "school" }) {
   const [uploading, setUploading] = useState("");
   const fileRef = useRef(null);
 
-  useEffect(() => { if (mode === "school") get(`${S}/agents`).then((r) => setAgents(r.agents)).catch(() => {}); }, [mode, S]);
+  useEffect(() => { if (mode === "school") get(`${S}/agents`).then((r) => setAgents(r.agents.filter((a) => !isBuiltIn(a)))).catch(() => {}); }, [mode, S]);
   const load = () => {
     setData(null);
     const url = mode === "global" || isGlobal ? base : `${base}${agentQ ? "?agent=" + agentQ : ""}`;
