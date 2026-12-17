@@ -21,9 +21,7 @@ export default {
         popover: { DEFAULT: "hsl(var(--popover))", foreground: "hsl(var(--popover-foreground))" },
         // Brand: DSS blue (from the DrivingSchoolSoftware.com logo). Primary actions, active navigation, focus, selection.
         brand: { 50: "#F0F5F9", 100: "#DBE7F0", 200: "#B2CCE0", 300: "#7AA7C8", 500: "#2E74A9", 600: "#005696", 700: "#00477B", 800: "#003963", 900: "#002948" },
-        // DSS green (logo #46A73F), deepened to #388632 so it stays readable as text on white.
-        dssgreen: { DEFAULT: "#46A73F", text: "#388632" },
-        success: "#388632",
+        success: "#16A34A",
         danger: "#DC2626",
         warning: "#D97706",
       },

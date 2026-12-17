@@ -7,7 +7,7 @@ export default function BrandMark({ size = "sm" }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <img src={dssLogo} alt="DrivingSchoolSoftware.com" className={h + " w-auto select-none"} draggable="false" />
-      <span className="h-4 w-px bg-zinc-300" aria-hidden="true" />
+      <span className="h-4 w-px bg-zinc-200" aria-hidden="true" />
       <span className={(size === "md" ? "text-base" : "text-sm") + " font-semibold text-brand-600"}>Voice</span>
     </span>
   );

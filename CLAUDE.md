@@ -7,7 +7,13 @@ The build plan is the doc "Voice Agent Platform – Build Plan".
 ## Permanent rules
 
 - Follow `@DESIGN.md` and the reference screenshots in `docs/design-refs/`
-  for every UI screen and component.
+  for every UI screen and component, like a skill, whatever the feature or
+  edit: light-mode zinc console, 1px borders, crisp spacing, no heavy drop
+  shadows, no gradients, no emojis. Never ship unstyled or inconsistent UI.
+- The product name is DSS Voice. The brand mark is the client's own
+  DrivingSchoolSoftware.com logo file beside "Voice"; never redraw it.
+- Keep every existing test passing, keep knowledge bases isolated per
+  school on the server, and keep live OpenAI web calls working.
 - Never break or overwrite the existing Nicky service routes, WebSocket
   relay, or admin until the new React admin is ready to replace it.
 - Every database table (except `users` for super admins) carries

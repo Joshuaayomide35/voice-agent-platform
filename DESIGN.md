@@ -25,7 +25,7 @@ admins who work in it all day. No marketing tone anywhere.
 | Page background | `#FFFFFF` | Main content area |
 | Surface | `#F9FAFB` (`bg-zinc-50`) | Sidebar, table header row, subtle panels |
 | Border | `1px solid #E4E4E7` (`border-zinc-200`) | All panels, tables, inputs. No drop shadows on cards or panels |
-| Brand (primary) | `#005696` DSS blue from the DrivingSchoolSoftware.com logo (`brand-600`, tints `brand-50`…`brand-900`); DSS green `#46A73F` in the mark, `#388632` for success text | Brand mark, one primary button per screen, active navigation item, active tab underline, focus rings, switches, selected step/edge on the flow canvas, chart bars |
+| Brand (primary) | `#005696` DSS blue from the DrivingSchoolSoftware.com logo (`brand-600`, tints `brand-50`…`brand-900`). The brand mark is the client's own logo file (`admin-app/src/assets/dss-logo.png`) beside "Voice" in `brand-600`; never redraw or recolour it | Brand mark, one primary button per screen, active navigation item, active tab underline, focus rings, switches, selected step/edge on the flow canvas, chart bars |
 | Text | `zinc-900` / `zinc-600` / `zinc-500` | Heading / body / secondary |
 | Success | `#16A34A` | Status pills only: active, live, success |
 | Danger | `#DC2626` | Status pills only: failed, needs attention, error; destructive confirm |
