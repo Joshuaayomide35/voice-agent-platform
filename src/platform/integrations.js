@@ -1,4 +1,5 @@
 "use strict";
+const { requireFeature } = require("./features");
 // Phase 4: CRM connection, API keys, webhooks (admin), and the public Platform API v1.
 //
 // Admin (session cookie):   /platform/api/schools/:sid/integrations/{crm,api-keys,webhooks,deliveries}
@@ -113,6 +114,9 @@ function createIntegrations({ store, telephony, agentsApi, crm, webhooks, secret
   async function school(req, res, sid, parts, ctx, actor, audit) {
     const m = req.method;
     const [area, id, more] = parts;
+    // School switches: the CRM connection needs "CRM actions"; keys, webhooks and deliveries need "API and webhooks".
+    const switchKey = area === "crm" ? "crm_actions" : ["api-keys", "webhooks", "deliveries"].includes(area) ? "platform_api" : null;
+    if (switchKey) requireFeature(await store.school.get(sid), switchKey);
     const u = new URL(req.url || "/", "http://x");
     if (area === "crm") {
       if (!id && m === "GET") return send(res, 200, { ...(await crmView(sid)), endpoints: crm.DEFAULT_ENDPOINTS, canUseKeyVault: !!ctx.isSuper, canStoreSecrets: secrets.canStore() });
@@ -249,6 +253,10 @@ function createIntegrations({ store, telephony, agentsApi, crm, webhooks, secret
     if (!key || key.revoked) return apiError(res, 401, "unauthorized", "Send a valid API key: Authorization: Bearer sk_live_...");
     if (limited(key.id)) return apiError(res, 429, "rate_limited", "Too many requests. The limit is 300 per minute per key.");
     touch(key);
+    if (key.school_id) {   // a school's own key works only while its "API and webhooks" switch is on
+      const sch = await store.school.get(key.school_id);
+      if (!sch || !(sch.features && sch.features.platform_api)) return apiError(res, 403, "api_off", "The API is turned off for this school.");
+    }
     const [r0, id, sub] = parts;
     const audit = (schoolId) => (action, targetType, targetId, before, after) => store.audit({ schoolId, user: null, action: "api." + action, targetType, targetId, before, after: { ...(after || {}), api_key: key.key_prefix } });
 

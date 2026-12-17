@@ -8,6 +8,7 @@ import { useSession, ROLE_LABEL } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { pageOn } from "@/lib/features";
 
 const SCHOOL_NAV = [
   { group: null, items: [{ to: "/dashboard", label: "Home", icon: LayoutGrid }] },
@@ -39,7 +40,8 @@ export default function Shell() {
   const { me, logout, exitView } = useSession();
   const nav = useNavigate();
   const isSuper = me.role === "super_admin";
-  const groups = [...(me.schoolId ? SCHOOL_NAV : []), ...(isSuper && !me.schoolId ? [PLATFORM_MONITOR] : []), ...(isSuper ? [PLATFORM_NAV] : [])];
+  const schoolNav = SCHOOL_NAV.map((g) => ({ ...g, items: g.items.filter((it) => pageOn(me, it.to)) })).filter((g) => g.items.length);
+  const groups = [...(me.schoolId ? schoolNav : []), ...(isSuper && !me.schoolId ? [PLATFORM_MONITOR] : []), ...(isSuper ? [PLATFORM_NAV] : [])];
   const fullBleed = useMatch("/agents/:id"); // the agent editor uses the whole area
 
   return (

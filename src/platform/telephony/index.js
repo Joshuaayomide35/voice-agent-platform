@@ -10,6 +10,7 @@
 //   WS   /twilio/stream           live audio (Twilio Media Streams)
 //   POST /openai/sip              OpenAI "realtime.call.incoming" (SIP direct mode)
 const crypto = require("crypto");
+const { requireFeature } = require("../features");
 const { settingsOf, deliverAgentWebhook } = require("../agent-settings");
 const WebSocket = require("ws");
 const log = require("../../log");
@@ -443,6 +444,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
 
     // ----- phone numbers -----
     if (sub === "phone-numbers") {
+      if (m !== "GET") requireFeature(sch, "phone_calls");   // adding, buying or changing numbers needs phone calls on
       if (!id && m === "GET") await warm();
       if (!id && m === "GET") return send(res, 200, { numbers: await tel.numbers.list(sid), carrierReady: twilio.configured("TWILIO"), webhookUrl: (configuredBase || baseOf(req)) + "/twilio/voice", phoneCallsOn: !!sch.features.phone_calls });
       if (id === "carrier" && m === "GET") {
@@ -611,6 +613,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     }
 
     // ----- campaigns -----
+    if (sub === "campaigns" && m !== "GET") { requireFeature(sch, "phone_calls"); requireFeature(sch, "outbound_campaigns"); }
     if (!id && m === "GET") return send(res, 200, { campaigns: await tel.campaigns.list(sid), campaignsOn: !!sch.features.outbound_campaigns, timezone: sch.timezone });
     if (!id && m === "POST") {
       const o = campaignInput(await readBody(req), false);

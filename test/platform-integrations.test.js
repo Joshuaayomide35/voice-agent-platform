@@ -114,8 +114,8 @@ test("platform phase 4: CRM, API v1, webhooks", { skip: !DB && "TEST_DATABASE_UR
 
   // ---- schools, admins, agents, numbers ----
   const pw = "correct-horse-battery";
-  const S = await store.platform.createSchool({ name: "Core " + tag, crm_school_id: "core-int-" + tag, timezone: "America/New_York", features: { phone_calls: true, crm_actions: true, outbound_campaigns: true } });
-  const O = await store.platform.createSchool({ name: "Other " + tag, crm_school_id: "other-int-" + tag, features: { phone_calls: true } });
+  const S = await store.platform.createSchool({ name: "Core " + tag, crm_school_id: "core-int-" + tag, timezone: "America/New_York", features: { phone_calls: true, crm_actions: true, outbound_campaigns: true, platform_api: true } });
+  const O = await store.platform.createSchool({ name: "Other " + tag, crm_school_id: "other-int-" + tag, features: { phone_calls: true, crm_actions: true, platform_api: true } });
   const mk = async (sid, email) => { const u = await store.school.addMember(sid, { email, role: "school_admin" }); await store.users.setPassword(u.id, hashPassword(pw)); return u; };
   await mk(S.id, `ia-${tag}@example.com`); await mk(O.id, `io-${tag}@example.com`);
   const sup = await store.platform.addSuperAdmin({ email: `isup-${tag}@example.com`, name: "Super" });

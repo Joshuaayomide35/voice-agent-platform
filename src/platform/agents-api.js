@@ -14,6 +14,7 @@ const { toGuide } = require("../kb-docs");
 const { cleanName, kindOf } = require("../kb-media");
 const { cleanFlow, cleanKnowledge, starterFlow, blankFlow } = require("./flow");
 const { importAgent, exportAgent } = require("./agent-import");
+const { requireFeature } = require("./features");
 const { cleanSettings, agentWebhookSecret } = require("./agent-settings");
 
 const MEDIA_MAX = 50 * 1024 * 1024, DOC_MAX = 20 * 1024 * 1024;
@@ -343,6 +344,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
     }
 
     if (sub === "knowledge") {
+      if (m !== "GET") requireFeature(await store.school.get(sid), "knowledge_upload");   // reading stays possible
       const sp = new URL(req.url, "http://x").searchParams;
       // scope: ?agent=<id> for one agent's private guides, otherwise school-wide
       const scopeFrom = async (agentId) => {

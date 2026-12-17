@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test/service.test.js test/history.test.js test/kb.test.js test/admin.test.js test/providers.test.js test/extras.test.js test/vault.test.js test/platform.test.js test/platform-agents.test.js test/platform-phone.test.js test/platform-integrations.test.js test/platform-reports.test.js test/platform-flow.test.js test/platform-settings.test.js test/platform-cost.test.js test/platform-student.test.js test/agent-import.test.js test/platform-delete-school.test.js",
+    "test": "node --test test/service.test.js test/history.test.js test/kb.test.js test/admin.test.js test/providers.test.js test/extras.test.js test/vault.test.js test/platform.test.js test/platform-agents.test.js test/platform-phone.test.js test/platform-integrations.test.js test/platform-reports.test.js test/platform-flow.test.js test/platform-settings.test.js test/platform-cost.test.js test/platform-student.test.js test/agent-import.test.js test/platform-delete-school.test.js test/platform-features.test.js",
     "voices": "node scripts/voices.js",
     "dev-token": "node scripts/dev-keys.js",
     "test:history": "node --test test/history.test.js",
@@ -18,6 +18,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "nodemailer": "^6.10.1",
     "pg": "^8.13.1",
     "ws": "^8.18.0"
   },

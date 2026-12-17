@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isBuiltIn } from "@/lib/agents";
+import { featureOn } from "@/lib/features";
 import { useSearchParams } from "react-router-dom";
 import { Upload, Plus, MoreHorizontal, FileText, Image as ImageIcon, Film, FileType, Bot, Users, Globe } from "lucide-react";
 import { get, post, patch, del, upload, formatTime, fileUrl } from "@/lib/api";
@@ -29,7 +30,8 @@ export default function Knowledge({ mode = "school" }) {
   const [agents, setAgents] = useState([]);
   const scope = mode === "global" ? "global" : params.get("scope") || "school";
   const isGlobal = scope === "global";
-  const editable = canWrite(me) && (!isGlobal || me.role === "super_admin");
+  const uploadsOff = mode === "school" && !isGlobal && !featureOn(me, "knowledge_upload");
+  const editable = canWrite(me) && (!isGlobal || me.role === "super_admin") && !uploadsOff;
   const S = mode === "school" ? `/schools/${me.schoolId}` : null;
   const base = mode === "global" ? "/admin/knowledge" : isGlobal ? `${S}/knowledge/global` : `${S}/knowledge`;
   const writeBase = mode === "global" || (isGlobal && me.role === "super_admin") ? "/admin/knowledge" : `${S}/knowledge`;
@@ -106,6 +108,7 @@ export default function Knowledge({ mode = "school" }) {
             <div>
               <h2 className="text-base font-semibold">{title}</h2>
               <p className="mt-0.5 text-sm text-zinc-500">{desc}</p>
+              {uploadsOff && <p className="mt-2 text-sm text-zinc-700">Uploads are turned off for this school. You can read these guides; the platform admin can turn uploads on.</p>}
             </div>
             {editable && (
               <div className="flex items-center gap-2">

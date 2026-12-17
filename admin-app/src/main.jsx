@@ -24,6 +24,8 @@ import Analytics from "@/pages/Analytics";
 import LiveNow from "@/pages/LiveNow";
 import FollowUps from "@/pages/FollowUps";
 import Telephony from "@/pages/Telephony";
+import FeatureOff from "@/pages/FeatureOff";
+import { pageOn } from "@/lib/features";
 
 function Home() {
   const { me } = useSession();
@@ -33,9 +35,10 @@ function SuperOnly({ children }) {
   const { me } = useSession();
   return me.role === "super_admin" ? children : <Navigate to="/dashboard" replace />;
 }
-function SchoolOnly({ children }) {
+function SchoolOnly({ children, page }) {
   const { me } = useSession();
-  return me.schoolId ? children : <Navigate to="/schools" replace />;
+  if (!me.schoolId) return <Navigate to="/schools" replace />;
+  return page && !pageOn(me, page) ? <FeatureOff page={page} /> : children;
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(
@@ -58,13 +61,13 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="agents" element={<SchoolOnly><Agents /></SchoolOnly>} />
             <Route path="agents/:id" element={<SchoolOnly><AgentEditor /></SchoolOnly>} />
             <Route path="knowledge" element={<SchoolOnly><Knowledge /></SchoolOnly>} />
-            <Route path="phone-numbers" element={<SchoolOnly><PhoneNumbers /></SchoolOnly>} />
+            <Route path="phone-numbers" element={<SchoolOnly page="/phone-numbers"><PhoneNumbers /></SchoolOnly>} />
             <Route path="calls" element={<SchoolOnly><Calls /></SchoolOnly>} />
-            <Route path="campaigns" element={<SchoolOnly><Campaigns /></SchoolOnly>} />
-            <Route path="campaigns/:id" element={<SchoolOnly><CampaignDetail /></SchoolOnly>} />
-            <Route path="crm-api" element={<SchoolOnly><Integrations /></SchoolOnly>} />
-            <Route path="crm-api/:tab" element={<SchoolOnly><Integrations /></SchoolOnly>} />
-            <Route path="api-docs" element={<SchoolOnly><ApiReference /></SchoolOnly>} />
+            <Route path="campaigns" element={<SchoolOnly page="/campaigns"><Campaigns /></SchoolOnly>} />
+            <Route path="campaigns/:id" element={<SchoolOnly page="/campaigns"><CampaignDetail /></SchoolOnly>} />
+            <Route path="crm-api" element={<SchoolOnly page="/crm-api"><Integrations /></SchoolOnly>} />
+            <Route path="crm-api/:tab" element={<SchoolOnly page="/crm-api"><Integrations /></SchoolOnly>} />
+            <Route path="api-docs" element={<SchoolOnly page="/api-docs"><ApiReference /></SchoolOnly>} />
             <Route path="live" element={<LiveNow />} />
             <Route path="analytics" element={<Analytics />} />
             <Route path="analytics/:tab" element={<Analytics />} />

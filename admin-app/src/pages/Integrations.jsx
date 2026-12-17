@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, Link, Navigate } from "react-router-dom";
 import { Plus, Copy, Check, Trash2, Send, KeyRound, Webhook, BookOpen, Download, ExternalLink, RefreshCw, Plug, MoreHorizontal, Eye, RotateCcw } from "lucide-react";
 import { get, post, patch, put, del, apiUrl, formatTime } from "@/lib/api";
+import { featureOn } from "@/lib/features";
 import { useSession, canWrite } from "@/lib/session";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
@@ -42,11 +43,13 @@ export default function Integrations() {
   const { me } = useSession();
   const P = `/schools/${me.schoolId}/integrations`;
   const editable = canWrite(me);
+  const tabs = TABS.filter(([v]) => featureOn(me, v === "crm" ? "crm_actions" : "platform_api"));
+  if (tabs.length && !tabs.some(([v]) => v === tab)) return <Navigate to={`/crm-api/${tabs[0][0]}`} replace />;
   return (
     <div>
       <PageHeader title="CRM & API" description="Connect the school's CRM, give it API keys, and send events to it." />
       <Tabs value={tab} onValueChange={(v) => nav(`/crm-api/${v}`)}>
-        <TabsList>{TABS.map(([v, l, I]) => <TabsTrigger key={v} value={v}><I className="mr-1.5 h-3.5 w-3.5" />{l}</TabsTrigger>)}</TabsList>
+        <TabsList>{tabs.map(([v, l, I]) => <TabsTrigger key={v} value={v}><I className="mr-1.5 h-3.5 w-3.5" />{l}</TabsTrigger>)}</TabsList>
         <TabsContent value="crm"><CrmTab P={P} editable={editable} /></TabsContent>
         <TabsContent value="keys"><KeysTab P={P} editable={editable} /></TabsContent>
         <TabsContent value="webhooks"><WebhooksTab P={P} editable={editable} /></TabsContent>

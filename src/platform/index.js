@@ -88,6 +88,9 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     let o; try { o = new URL(origin).origin; } catch (_) { return false; }
     return appOrigins.some((a) => (typeof a === "string" ? a === o.toLowerCase() : a.test(o)));
   };
+  // Where set-password links point: the admin app the request came from (when it's one of ours),
+  // else this server's public address.
+  const appBase = (req) => (req.headers.origin && allowedAppOrigin(req.headers.origin) ? new URL(req.headers.origin).origin : baseUrl(req));
   function readBody(req) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
@@ -139,14 +142,26 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     return send(res, 200, { ok: true, ...extra }, { "Set-Cookie": setCookie(raw, SESSION_HOURS * 3600) });
   }
 
+  // Can the platform send email right now? (a mailer passed in, or an email service in the settings)
+  async function canEmail() { return !!mailer || !!(notifier && (await notifier.provider())); }
+
+  // Make a set-password link and email it when an email service is set up. The link is also
+  // returned so the admin can copy it if the email can't be sent.
   async function inviteLink(req, user, purpose) {
-    const raw = await store.tokens.create(user, purpose, purpose === "invite" ? INVITE_HOURS : RESET_HOURS);
-    const link = baseUrl(req) + "/app/set-password#token=" + raw;
-    let emailed = false;
-    if (mailer) {
-      try { await mailer.send({ to: user.email, kind: purpose, link }); emailed = true; } catch (e) { log.warn("platform_mail_failed", { code: e.code || e.name }); }
-    }
-    return { link, emailed, expiresInHours: purpose === "invite" ? INVITE_HOURS : RESET_HOURS };
+    const hours = purpose === "invite" ? INVITE_HOURS : RESET_HOURS;
+    const raw = await store.tokens.create(user, purpose, hours);
+    const link = appBase(req) + "/app/set-password#token=" + raw;
+    let emailed = false, emailError = null;
+    try {
+      if (mailer) { await mailer.send({ to: user.email, kind: purpose, link }); emailed = true; }
+      else if (notifier && (await notifier.provider())) {
+        const school = user.school_id ? await store.school.get(user.school_id) : null;
+        await notifier.sendAccountEmail({ to: user.email, kind: purpose, link, name: user.name, schoolName: school && school.name, expiresInHours: hours, schoolId: user.school_id || null });
+        emailed = true;
+      }
+    } catch (e) { emailError = "The email couldn't be sent. Copy the link and send it yourself."; log.warn("platform_mail_failed", { code: e.code || e.name }); }
+    if (!emailed && !emailError) emailError = "Email sending isn't set up on the server yet, so no email went out. Copy the link and send it yourself.";
+    return { link, emailed, emailError, expiresInHours: hours };
   }
 
   // ---------- auth ----------
@@ -226,9 +241,10 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     if (limited(ip(req))) return send(res, 429, { error: "too_many_attempts", problems: ["Too many attempts. Try again in 15 minutes."] });
     fail(ip(req)); // counts toward the limit so this can't be used to spam
     const user = EMAIL.test(email) ? await store.users.byEmail(email) : null;
-    if (user && user.status !== "disabled" && mailer) await inviteLink(req, user, "reset");
+    const can = await canEmail();
+    if (user && user.status !== "disabled" && can) await inviteLink(req, user, "reset");
     // Same answer either way, so it doesn't reveal which emails exist.
-    return send(res, 200, { ok: true, emailed: !!mailer, message: mailer ? "If that email has an account, a reset link is on its way." : "Ask your school admin or platform support to send you a reset link." });
+    return send(res, 200, { ok: true, emailed: can, message: can ? "If that email has an account, a reset link is on its way." : "Ask your school admin or platform support to send you a reset link." });
   }
 
   // ---------- validation ----------

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Search, MoreHorizontal, Plus, Bot, FileText, Workflow, FilePlus2, LayoutTemplate, Upload, Check, Minus, FileJson } from "lucide-react";
 import { get, post, del, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
+import { featureOn } from "@/lib/features";
 import { PROVIDER_LABEL, voiceOf, cap, isBuiltIn, BUILT_IN_WHERE, BUILT_IN_JOB } from "@/lib/agents";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,7 @@ export default function Agents() {
       <AgentTable rows={own} {...rowProps}
         empty={!agents ? (error ? null : "Loading…") : ownCount ? (own.length ? null : "No agent matches that search.") : "No agents yet. Create one from a template."} />
 
-      {(builtInCount > 0 && (builtIn.length > 0 || !q.trim())) && (
+      {(featureOn(me, "web_assistant") && builtInCount > 0 && (builtIn.length > 0 || !q.trim())) && (
         <section className="mt-8" aria-labelledby="built-in-title">
           <h2 id="built-in-title" className="text-sm font-medium text-zinc-900">Built-in assistants</h2>
           <p className="mb-3 mt-0.5 text-sm text-zinc-500">Every school gets these. They work in the CRM and the student portal, never on a phone number. You can edit or pause them, not delete them.</p>

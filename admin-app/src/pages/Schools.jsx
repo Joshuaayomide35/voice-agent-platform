@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Search, MoreHorizontal, Plus } from "lucide-react";
 import { get, post, patch, api, formatTime } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { FEATURES } from "@/lib/options";
+import { FEATURES, FEATURE_GROUPS, defaultFeatures, featureLabel } from "@/lib/features";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import { Status } from "@/components/ui/status";
 import TimeZoneSelect from "@/components/TimeZoneSelect";
 import InviteLink from "@/components/InviteLink";
 
-const EMPTY = { name: "", crm_school_id: "", timezone: "America/New_York", features: Object.fromEntries(FEATURES.map((f) => [f.key, ["web_assistant", "knowledge_upload"].includes(f.key)])), admin_email: "", admin_name: "" };
+const EMPTY = { name: "", crm_school_id: "", timezone: "America/New_York", features: defaultFeatures(), admin_email: "", admin_name: "" };
 
 export default function Schools() {
   const nav = useNavigate();
@@ -133,6 +133,21 @@ export default function Schools() {
   );
 }
 
+function Section({ title, description, children, aside }) {
+  return (
+    <section className="border-t border-zinc-200 px-5 py-5 first:border-t-0">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-zinc-900">{title}</h3>
+          {description && <p className="mt-0.5 text-sm text-zinc-500">{description}</p>}
+        </div>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function SchoolSheet({ school, onClose, onSaved, onViewAs }) {
   const isNew = school === "new";
   const [form, setForm] = useState(EMPTY);
@@ -142,19 +157,27 @@ function SchoolSheet({ school, onClose, onSaved, onViewAs }) {
   useEffect(() => {
     setError(null);
     if (isNew) setForm(EMPTY);
-    else if (school) setForm({ name: school.name, crm_school_id: school.crm_school_id || "", timezone: school.timezone, features: { ...school.features } });
+    else if (school) setForm({ name: school.name, crm_school_id: school.crm_school_id || "", timezone: school.timezone, features: { ...defaultFeatures(), ...school.features } });
   }, [school, isNew]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const setFeature = (key, v) => setForm((f) => {
+    const features = { ...f.features, [key]: v };
+    if (key === "phone_calls" && !v) features.outbound_campaigns = false;   // outbound needs phone calls
+    return { ...f, features };
+  });
+  const onCount = FEATURES.filter((f) => form.features[f.key]).length;
+  const turnedOff = !isNew && school && FEATURES.filter((f) => school.features[f.key] && !form.features[f.key]);
+
   async function save(e) {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const body = { name: form.name, crm_school_id: form.crm_school_id, timezone: form.timezone, features: form.features };
+      const body = { name: form.name.trim(), crm_school_id: form.crm_school_id.trim(), timezone: form.timezone, features: form.features };
       if (isNew) {
-        if (form.admin_email) { body.admin_email = form.admin_email; body.admin_name = form.admin_name; }
+        body.admin_email = form.admin_email.trim(); body.admin_name = form.admin_name.trim();
         const r = await post("/admin/schools", body);
-        onSaved(r.invite ? { invite: r.invite, email: form.admin_email } : null);
+        onSaved(r.invite ? { invite: r.invite, email: body.admin_email, school: r.school } : null);
       } else {
         await patch(`/admin/schools/${school.id}`, body);
         onSaved(null);
@@ -164,65 +187,90 @@ function SchoolSheet({ school, onClose, onSaved, onViewAs }) {
 
   return (
     <Sheet open={!!school} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent>
+      <SheetContent className="sm:max-w-xl">
         <form onSubmit={save} className="flex h-full flex-col">
           <SheetHeader>
-            <SheetTitle>{isNew ? "Create school" : "Edit school"}</SheetTitle>
-            <SheetDescription>{isNew ? "Give a driving school its own space on the platform." : <span className="num text-xs">{school && school.id}</span>}</SheetDescription>
+            <SheetTitle>{isNew ? "Create school" : `Edit ${school ? school.name : "school"}`}</SheetTitle>
+            <SheetDescription>
+              {isNew
+                ? "The school gets its own private space. Its admin signs in with their own email and only ever sees this school."
+                : <span className="num text-xs">{school && school.id}</span>}
+            </SheetDescription>
           </SheetHeader>
-          <SheetBody className="space-y-5">
-            <div className="space-y-1.5">
-              <Label htmlFor="s-name">School name</Label>
-              <Input id="s-name" required maxLength={120} value={form.name} onChange={(e) => set("name", e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-crm">CRM school ID</Label>
-              <Input id="s-crm" className="num" maxLength={64} value={form.crm_school_id} onChange={(e) => set("crm_school_id", e.target.value)} placeholder="The school's id in your CRM" />
-              <p className="text-xs text-zinc-500">Links this school to its CRM login and its Nicky chats.</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="s-tz">Time zone</Label>
-              <TimeZoneSelect id="s-tz" value={form.timezone} onChange={(v) => set("timezone", v)} />
-            </div>
-
-            <div>
-              <div className="mb-2 text-sm font-medium">Features</div>
-              <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
-                {FEATURES.map((f) => (
-                  <label key={f.key} className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5">
-                    <span>
-                      <span className="block text-sm">{f.label}</span>
-                      <span className="block text-xs text-zinc-500">{f.help}</span>
-                    </span>
-                    <Switch checked={!!form.features[f.key]} onCheckedChange={(v) => set("features", { ...form.features, [f.key]: v })} aria-label={f.label} />
-                  </label>
-                ))}
+          <SheetBody className="p-0">
+            <Section title="School details">
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="s-name">School name</Label>
+                  <Input id="s-name" required maxLength={120} autoComplete="off" value={form.name} onChange={(e) => set("name", e.target.value)} />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s-tz">Time zone</Label>
+                    <TimeZoneSelect id="s-tz" value={form.timezone} onChange={(v) => set("timezone", v)} />
+                    <p className="text-xs text-zinc-500">Used for opening hours and call times.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s-crm">CRM school ID <span className="font-normal text-zinc-500">(optional)</span></Label>
+                    <Input id="s-crm" className="num" maxLength={64} autoComplete="off" value={form.crm_school_id} onChange={(e) => set("crm_school_id", e.target.value)} placeholder="e.g. 1042" />
+                    <p className="text-xs text-zinc-500">Links the school to its account in drivingschoolsoftware.com.</p>
+                  </div>
+                </div>
               </div>
-            </div>
+            </Section>
 
             {isNew && (
-              <div className="space-y-3">
-                <div>
-                  <div className="text-sm font-medium">First school admin</div>
-                  <p className="text-xs text-zinc-500">Optional. They get a link to set their password.</p>
+              <Section title="School admin" description="We email them a link to set their password. It works once and expires in 72 hours.">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s-an">Full name</Label>
+                    <Input id="s-an" maxLength={120} autoComplete="off" value={form.admin_name} onChange={(e) => set("admin_name", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s-ae">Email</Label>
+                    <Input id="s-ae" type="email" required autoComplete="off" value={form.admin_email} onChange={(e) => set("admin_email", e.target.value)} placeholder="owner@school.com" />
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="s-ae">Email</Label>
-                  <Input id="s-ae" type="email" value={form.admin_email} onChange={(e) => set("admin_email", e.target.value)} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="s-an">Name</Label>
-                  <Input id="s-an" value={form.admin_name} onChange={(e) => set("admin_name", e.target.value)} />
-                </div>
-              </div>
+                <p className="mt-3 text-xs text-zinc-500">They can add their own staff later from Settings, Team.</p>
+              </Section>
             )}
-            <Problems error={error} />
+
+            <Section title="What this school can use" description="Anything turned off is hidden from the school and refused by the server."
+              aside={<span className="num shrink-0 pt-0.5 text-xs text-zinc-500">{onCount} of {FEATURES.length} on</span>}>
+              <div className="space-y-4">
+                {FEATURE_GROUPS.map((g) => (
+                  <div key={g}>
+                    <div className="mb-1.5 text-xs font-medium text-zinc-500">{g}</div>
+                    <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
+                      {FEATURES.filter((f) => f.group === g).map((f) => {
+                        const blocked = f.needs && !form.features[f.needs];
+                        return (
+                          <label key={f.key} htmlFor={"f-" + f.key} className={"flex items-center justify-between gap-4 px-3 py-2.5 " + (blocked ? "cursor-not-allowed" : "cursor-pointer")}>
+                            <span className="min-w-0">
+                              <span className={"block text-sm " + (blocked ? "text-zinc-400" : "text-zinc-900")}>{f.label}</span>
+                              <span className="block text-xs text-zinc-500">{blocked ? `Turn on ${featureLabel(f.needs).toLowerCase()} first.` : f.help}</span>
+                            </span>
+                            <Switch id={"f-" + f.key} disabled={blocked} checked={!!form.features[f.key]} onCheckedChange={(v) => setFeature(f.key, v)} />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {turnedOff && turnedOff.length > 0 && (
+                <p className="mt-3 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
+                  {turnedOff.map((f) => f.label).join(", ")} will disappear for this school as soon as you save.
+                </p>
+              )}
+            </Section>
+            {error && <div className="px-5 pb-5"><Problems error={error} /></div>}
           </SheetBody>
           <SheetFooter className="justify-between">
             {!isNew && school ? <Button type="button" variant="outline" onClick={() => onViewAs(school)}>View as school</Button> : <span />}
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-              <Button type="submit" disabled={busy}>{busy ? "Saving…" : isNew ? "Create school" : "Save changes"}</Button>
+              <Button type="submit" disabled={busy}>{busy ? (isNew ? "Creating…" : "Saving…") : isNew ? "Create and send invite" : "Save changes"}</Button>
             </div>
           </SheetFooter>
         </form>

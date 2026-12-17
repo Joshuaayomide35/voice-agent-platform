@@ -177,7 +177,7 @@ function Team({ schoolId, me, editable }) {
                         </DropdownMenuItem>
                         {!m.sso && m.status !== "disabled" && (
                           <DropdownMenuItem onSelect={() => act(async () => { const r = await post(`/schools/${schoolId}/members/${m.id}/reset-link`); setInvite({ invite: r.invite, email: m.email }); })}>
-                            {m.status === "invited" ? "New invite link" : "Password reset link"}
+                            {m.status === "invited" ? "Send invite again" : "Send password reset"}
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem onSelect={() => act(() => patch(`/schools/${schoolId}/members/${m.id}`, { status: m.status === "disabled" ? "active" : "disabled" }))}>
