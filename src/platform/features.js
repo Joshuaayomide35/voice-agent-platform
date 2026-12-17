@@ -12,9 +12,10 @@ const LABEL = {
 
 const isOn = (school, key) => !!(school && school.features && school.features[key]);
 
-// Throws 403 with a plain reason when the switch is off.
-function requireFeature(school, key) {
-  if (isOn(school, key)) return;
+// Throws 403 with a plain reason when the switch is off. The switches limit the school's own
+// admins and staff only: the platform admin can do everything in every school.
+function requireFeature(school, key, ctx) {
+  if ((ctx && ctx.isSuper) || isOn(school, key)) return;
   throw Object.assign(new Error("feature_off"), {
     status: 403, code: "feature_off", feature: key,
     problems: [`${LABEL[key] || key} ${key === "phone_calls" || key === "outbound_campaigns" || key === "crm_actions" ? "are" : "is"} turned off for this school. The platform admin can turn ${key === "phone_calls" || key === "outbound_campaigns" || key === "crm_actions" ? "them" : "it"} on in Schools.`],

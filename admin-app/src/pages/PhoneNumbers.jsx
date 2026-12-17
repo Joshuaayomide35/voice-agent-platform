@@ -41,7 +41,7 @@ export default function PhoneNumbers() {
         {editable && <Button variant="outline" onClick={() => setTestCall({})} disabled={!numbers || !numbers.length}><PhoneOutgoing />Test call</Button>}
         {editable && <Button onClick={() => setSheet({})}><Plus />Add number</Button>}
       </PageHeader>
-      {data && !data.phoneCallsOn && <Notice>Phone calls are turned off for this school. Numbers can be set up, but calls are answered only after a platform admin turns on Phone calls.</Notice>}
+      {data && !data.phoneCallsOn && <Notice>Phone calls are turned off for this school, so its admins can't see this page. Only platform admins can buy and manage numbers here. Numbers you set up still answer calls.</Notice>}
       {data && !data.carrierReady && <Notice>Twilio is not connected on this server yet. You can add numbers now; calls start once the Twilio account details are in Key Vault.</Notice>}
       <div className="mb-3"><Problems error={error} /></div>
       <Table>

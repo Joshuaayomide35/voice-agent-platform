@@ -148,7 +148,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     for (const c of await tel.campaigns.active()) {
       try {
         const school = await store.school.get(c.school_id);
-        if (!school || school.status !== "active" || !(school.features && school.features.outbound_campaigns)) continue;
+        if (!school || school.status !== "active") continue;   // the platform admin may run a campaign for a school whose switch is off
         if (!campaignWindow(c, school.timezone, now()).ok) continue;
         const agent = c.agent_id && await store.agents.get(c.school_id, c.agent_id);
         const number = c.phone_number_id && await tel.numbers.get(c.school_id, c.phone_number_id);
@@ -444,7 +444,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
 
     // ----- phone numbers -----
     if (sub === "phone-numbers") {
-      if (m !== "GET") requireFeature(sch, "phone_calls");   // adding, buying or changing numbers needs phone calls on
+      if (m !== "GET") requireFeature(sch, "phone_calls", ctx);   // adding, buying or changing numbers needs phone calls on
       if (!id && m === "GET") await warm();
       if (!id && m === "GET") return send(res, 200, { numbers: await tel.numbers.list(sid), carrierReady: twilio.configured("TWILIO"), webhookUrl: (configuredBase || baseOf(req)) + "/twilio/voice", phoneCallsOn: !!sch.features.phone_calls });
       if (id === "carrier" && m === "GET") {
@@ -581,7 +581,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
       if (id === "stats" && m === "GET") return send(res, 200, { stats: await tel.calls.stats(sid, 30) });
       if (id === "outbound" && m === "POST") {
         const b = await readBody(req);
-        if (!sch.features.phone_calls) throw bad(403, "Phone calls are not turned on for this school.");
+        requireFeature(sch, "phone_calls", ctx);
         const to = e164(b.to);
         if (!E164.test(to)) throw bad(400, "Enter the number to call in international format, like +15551234567.");
         const agent = b.agent_id && await store.agents.get(sid, b.agent_id);
@@ -613,7 +613,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     }
 
     // ----- campaigns -----
-    if (sub === "campaigns" && m !== "GET") { requireFeature(sch, "phone_calls"); requireFeature(sch, "outbound_campaigns"); }
+    if (sub === "campaigns" && m !== "GET") { requireFeature(sch, "phone_calls", ctx); requireFeature(sch, "outbound_campaigns", ctx); }
     if (!id && m === "GET") return send(res, 200, { campaigns: await tel.campaigns.list(sid), campaignsOn: !!sch.features.outbound_campaigns, timezone: sch.timezone });
     if (!id && m === "POST") {
       const o = campaignInput(await readBody(req), false);
@@ -635,7 +635,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
       if (b.status !== undefined) {
         if (!["active", "paused", "draft"].includes(b.status)) throw bad(400, "Status must be active or paused.");
         if (b.status === "active") {
-          if (!sch.features.outbound_campaigns) throw bad(403, "Outbound campaigns are not turned on for this school.");
+          requireFeature(sch, "outbound_campaigns", ctx);
           const next = { ...camp, ...o };
           if (!next.agent_id || !next.phone_number_id) throw bad(400, "Pick an agent and a number to call from before starting.");
         }

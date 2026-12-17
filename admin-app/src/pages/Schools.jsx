@@ -235,7 +235,7 @@ function SchoolSheet({ school, onClose, onSaved, onViewAs }) {
               </Section>
             )}
 
-            <Section title="What this school can use" description="Anything turned off is hidden from the school and refused by the server."
+            <Section title="What this school can use" description="Anything turned off is hidden from the school's admins and staff. You can still set it up for them."
               aside={<span className="num shrink-0 pt-0.5 text-xs text-zinc-500">{onCount} of {FEATURES.length} on</span>}>
               <div className="space-y-4">
                 {FEATURE_GROUPS.map((g) => (
@@ -260,7 +260,7 @@ function SchoolSheet({ school, onClose, onSaved, onViewAs }) {
               </div>
               {turnedOff && turnedOff.length > 0 && (
                 <p className="mt-3 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
-                  {turnedOff.map((f) => f.label).join(", ")} will disappear for this school as soon as you save.
+                  {turnedOff.map((f) => f.label).join(", ")} will disappear for the school's admins as soon as you save.
                 </p>
               )}
             </Section>

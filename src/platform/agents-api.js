@@ -344,7 +344,7 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
     }
 
     if (sub === "knowledge") {
-      if (m !== "GET") requireFeature(await store.school.get(sid), "knowledge_upload");   // reading stays possible
+      if (m !== "GET") requireFeature(await store.school.get(sid), "knowledge_upload", ctx);   // reading stays possible
       const sp = new URL(req.url, "http://x").searchParams;
       // scope: ?agent=<id> for one agent's private guides, otherwise school-wide
       const scopeFrom = async (agentId) => {

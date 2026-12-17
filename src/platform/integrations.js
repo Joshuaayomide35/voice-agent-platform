@@ -116,7 +116,7 @@ function createIntegrations({ store, telephony, agentsApi, crm, webhooks, secret
     const [area, id, more] = parts;
     // School switches: the CRM connection needs "CRM actions"; keys, webhooks and deliveries need "API and webhooks".
     const switchKey = area === "crm" ? "crm_actions" : ["api-keys", "webhooks", "deliveries"].includes(area) ? "platform_api" : null;
-    if (switchKey) requireFeature(await store.school.get(sid), switchKey);
+    if (switchKey) requireFeature(await store.school.get(sid), switchKey, ctx);
     const u = new URL(req.url || "/", "http://x");
     if (area === "crm") {
       if (!id && m === "GET") return send(res, 200, { ...(await crmView(sid)), endpoints: crm.DEFAULT_ENDPOINTS, canUseKeyVault: !!ctx.isSuper, canStoreSecrets: secrets.canStore() });

@@ -109,6 +109,13 @@ test("school switches and invite email", { skip: !DB && "TEST_DATABASE_URL not s
   const camp = await asOwner("POST", `${P}/campaigns`, { name: "c" });
   assert.strictEqual(camp.status, 403);
 
+  // ---- the platform admin can still do it all in that school, switches off or not ----
+  assert.strictEqual((await asSuper("POST", `${P}/knowledge/docs`, { title: "Prices", content: "# Prices" })).status, 201, "platform admin adds knowledge");
+  assert.strictEqual((await asSuper("GET", `${P}/integrations/crm`)).status, 200, "platform admin opens the CRM connection");
+  assert.strictEqual((await asSuper("POST", `${P}/integrations/api-keys`, { name: "Ops", scopes: ["agents:read"] })).status, 201, "platform admin makes a key");
+  const supNum = await asSuper("POST", `${P}/phone-numbers`, { e164: "+15551230000", source: "byo" });
+  assert.notStrictEqual(supNum.status, 403, "platform admin isn't blocked by the phone switch: " + JSON.stringify(supNum.data));
+
   // ---- the platform admin turns them on: allowed ----
   assert.strictEqual((await asSuper("PATCH", `/platform/api/admin/schools/${sid}`, { features: { knowledge_upload: true, platform_api: true } })).status, 200);
   const kb2 = await asOwner("POST", `${P}/knowledge/docs`, { title: "FAQ", content: "# FAQ\n\nOpen 9 to 5." });

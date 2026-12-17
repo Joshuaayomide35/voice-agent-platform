@@ -49,7 +49,7 @@ export default function Campaigns() {
       <PageHeader title="Campaigns" description={list ? `${list.length} ${list.length === 1 ? "campaign" : "campaigns"}` : " "}>
         {editable && <Button onClick={() => setCreating(true)}><Plus />Create campaign</Button>}
       </PageHeader>
-      {data && !data.campaignsOn && <Notice>Outbound campaigns are turned off for this school. You can prepare campaigns; a platform admin turns the feature on before they can start.</Notice>}
+      {data && !data.campaignsOn && <Notice>Outbound calls are turned off for this school, so its admins can't see this page. Only platform admins can set up and run campaigns here.</Notice>}
       <div className="mb-3"><Problems error={error} /></div>
       <Table>
         <TableHeader>

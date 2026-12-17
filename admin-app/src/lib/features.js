@@ -12,7 +12,13 @@ export const FEATURE_GROUPS = ["Assistants", "Phone", "Connections"];
 export const defaultFeatures = () => Object.fromEntries(FEATURES.map((f) => [f.key, f.on]));
 export const featureLabel = (key) => (FEATURES.find((f) => f.key === key) || { label: key }).label;
 
+// What the signed-in person can use. The platform admin can use everything in every school.
 export function featureOn(me, key) {
+  if (me && me.role === "super_admin") return true;
+  return schoolHas(me, key);
+}
+// What the school's own admins and staff can use.
+export function schoolHas(me, key) {
   const f = me && me.school && me.school.features;
   if (!f) return true;               // platform pages without a school
   if (key === "outbound_campaigns") return !!f.phone_calls && !!f.outbound_campaigns;
@@ -26,3 +32,4 @@ export const PAGE_NEEDS = {
   "/api-docs": ["platform_api"],
 };
 export const pageOn = (me, path) => !PAGE_NEEDS[path] || PAGE_NEEDS[path].some((k) => featureOn(me, k));
+export const pageHiddenFromSchool = (me, path) => !!PAGE_NEEDS[path] && !PAGE_NEEDS[path].some((k) => schoolHas(me, k));

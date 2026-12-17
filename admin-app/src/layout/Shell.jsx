@@ -2,13 +2,13 @@ import { NavLink, Outlet, useNavigate, useMatch } from "react-router-dom";
 import BrandMark from "@/components/BrandMark";
 import {
   Bot, BookOpen, Phone, Megaphone, History, Radio, LineChart, Plug, Settings as SettingsIcon,
-  Building2, ScrollText, Users, LayoutGrid, LogOut, ChevronsUpDown, Library, Inbox, PhoneCall,
+  Building2, ScrollText, Users, LayoutGrid, LogOut, EyeOff, ChevronsUpDown, Library, Inbox, PhoneCall,
 } from "lucide-react";
 import { useSession, ROLE_LABEL } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { pageOn } from "@/lib/features";
+import { pageOn, pageHiddenFromSchool } from "@/lib/features";
 
 const SCHOOL_NAV = [
   { group: null, items: [{ to: "/dashboard", label: "Home", icon: LayoutGrid }] },
@@ -22,7 +22,7 @@ const SCHOOL_NAV = [
 const PLATFORM_MONITOR = { group: "Monitor", items: [{ to: "/live", label: "Live Now", icon: Radio }, { to: "/analytics", label: "Analytics", icon: LineChart }, { to: "/follow-ups", label: "Follow-ups", icon: Inbox }] };
 const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/platform-telephony", label: "Telephony", icon: PhoneCall }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
 
-function NavItem({ to, label, icon: Icon }) {
+function NavItem({ to, label, icon: Icon, hidden }) {
   return (
     <NavLink
       to={to}
@@ -31,7 +31,7 @@ function NavItem({ to, label, icon: Icon }) {
         isActive && "bg-brand-50 text-brand-800 font-medium hover:bg-brand-50"
       )}
     >
-      {({ isActive }) => <><Icon className={cn("h-4 w-4", isActive ? "text-brand-600" : "text-zinc-500")} />{label}</>}
+      {({ isActive }) => <><Icon className={cn("h-4 w-4", isActive ? "text-brand-600" : "text-zinc-500")} />{label}{hidden && <EyeOff className="ml-auto h-3.5 w-3.5 shrink-0 text-zinc-400" aria-label="Hidden from this school" title="Turned off for this school. Only platform admins see this." />}</>}
     </NavLink>
   );
 }
@@ -40,7 +40,7 @@ export default function Shell() {
   const { me, logout, exitView } = useSession();
   const nav = useNavigate();
   const isSuper = me.role === "super_admin";
-  const schoolNav = SCHOOL_NAV.map((g) => ({ ...g, items: g.items.filter((it) => pageOn(me, it.to)) })).filter((g) => g.items.length);
+  const schoolNav = SCHOOL_NAV.map((g) => ({ ...g, items: g.items.filter((it) => pageOn(me, it.to)).map((it) => ({ ...it, hidden: isSuper && pageHiddenFromSchool(me, it.to) })) })).filter((g) => g.items.length);
   const groups = [...(me.schoolId ? schoolNav : []), ...(isSuper && !me.schoolId ? [PLATFORM_MONITOR] : []), ...(isSuper ? [PLATFORM_NAV] : [])];
   const fullBleed = useMatch("/agents/:id"); // the agent editor uses the whole area
 
