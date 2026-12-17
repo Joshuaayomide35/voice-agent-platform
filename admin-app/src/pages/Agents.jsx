@@ -19,6 +19,7 @@ export default function Agents() {
   const nav = useNavigate();
   const { me } = useSession();
   const editable = canWrite(me);
+  const isSuper = me && me.role === "super_admin";      // only the platform admin imports or exports agents
   const P = `/schools/${me.schoolId}`;
   const [agents, setAgents] = useState(null);
   const [q, setQ] = useState("");
@@ -36,7 +37,7 @@ export default function Agents() {
   const ownCount = (agents || []).filter((a) => !isBuiltIn(a)).length;
   const builtInCount = (agents || []).length - ownCount;
   const summary = agents ? `${ownCount} ${ownCount === 1 ? "agent" : "agents"}` + (builtInCount ? `, plus ${builtInCount} built-in ${builtInCount === 1 ? "assistant" : "assistants"}` : "") : " ";
-  const rowProps = { nav, editable, act, P, onDelete: setDeleting };
+  const rowProps = { nav, editable, isSuper, act, P, onDelete: setDeleting };
 
   return (
     <div>
@@ -45,7 +46,7 @@ export default function Agents() {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-400" />
           <Input className="pl-8" placeholder="Search agents" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        {editable && <Button variant="outline" onClick={() => setImporting(true)}><Upload />Import</Button>}
+        {isSuper && <Button variant="outline" onClick={() => setImporting(true)}><Upload />Import</Button>}
         {editable && <Button onClick={() => setCreating(true)}><Plus />Create agent</Button>}
       </PageHeader>
       <div className="mb-3"><Problems error={error} /></div>
@@ -80,7 +81,7 @@ export default function Agents() {
 
 // One table for either section. Built-in rows show where they work instead of a phone number,
 // and their menu only offers what is allowed (edit, pause).
-function AgentTable({ rows, empty, builtIn = false, nav, editable, act, P, onDelete }) {
+function AgentTable({ rows, empty, builtIn = false, nav, editable, isSuper, act, P, onDelete }) {
   return (
     <Table className="min-w-[860px] table-fixed">
       <TableHeader>
@@ -119,7 +120,7 @@ function AgentTable({ rows, empty, builtIn = false, nav, editable, act, P, onDel
                 <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${a.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => nav(`/agents/${a.id}`)}>{editable ? "Edit" : "View"}</DropdownMenuItem>
-                  {!builtIn && <DropdownMenuItem onSelect={() => act(() => downloadAgent(P, a))}>Export JSON</DropdownMenuItem>}
+                  {isSuper && !builtIn && <DropdownMenuItem onSelect={() => act(() => downloadAgent(P, a))}>Export JSON</DropdownMenuItem>}
                   {editable && <>
                     {!builtIn && <DropdownMenuItem onSelect={() => act(async () => { const r = await post(`${P}/agents/${a.id}/copy`); nav(`/agents/${r.agent.id}`); })}>Copy</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => act(() => post(`${P}/agents/${a.id}/status`, { status: a.status === "active" ? "paused" : "active" }))}>{a.status === "active" ? "Pause" : "Resume"}</DropdownMenuItem>
@@ -179,7 +180,7 @@ function ImportDialog({ open, onClose, onImported, P }) {
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogTitle>Import agent</DialogTitle>
-        <DialogDescription>Choose a .json file exported from Retell, Vapi, ElevenLabs or DSS Voice. You'll see what comes over before anything is saved.</DialogDescription>
+        <DialogDescription>Choose a .json file exported from Retell, Vapi, ElevenLabs or DSS Voice. It's added to this school. You'll see what comes over before anything is saved.</DialogDescription>
         <form onSubmit={run} className="space-y-4">
           <label className="flex cursor-pointer items-center gap-3 rounded-md border border-dashed border-zinc-300 px-4 py-4 hover:bg-zinc-50 focus-within:ring-2 focus-within:ring-brand-600"
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }}>

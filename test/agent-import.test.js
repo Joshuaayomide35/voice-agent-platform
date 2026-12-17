@@ -237,7 +237,7 @@ test("Limits: long prompts are cut and listed, big flows are trimmed", () => {
 // ---------- the API (school scoped, staff can't, preview saves nothing) ----------
 
 const DB = process.env.TEST_DATABASE_URL;
-test("API: preview, import, export, scoping", { skip: !DB && "TEST_DATABASE_URL not set" }, async (t) => {
+test("API: platform admin only; preview, import, export, scoping", { skip: !DB && "TEST_DATABASE_URL not set" }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-import-"));
   fs.writeFileSync(path.join(tmp, "settings.json"), JSON.stringify({ agentName: "Nicky", voice: "eve", allowedOrigins: [], greeting: "Say hello." }));
   fs.writeFileSync(path.join(tmp, "prompt.txt"), "You are Nicky. {{school_name}}");
@@ -270,8 +270,10 @@ test("API: preview, import, export, scoping", { skip: !DB && "TEST_DATABASE_URL 
   const O = await store.platform.createSchool({ name: "Other " + tag, crm_school_id: "crm-imo-" + tag });
   const mk = async (sid, email, role) => { const u = await store.school.addMember(sid, { email, role }); await store.users.setPassword(u.id, hashPassword(pw)); return u; };
   await mk(S.id, `ia-${tag}@example.com`, "school_admin"); await mk(S.id, `is-${tag}@example.com`, "school_staff"); await mk(O.id, `io-${tag}@example.com`, "school_admin");
-  const asA = browser(), asStaff = browser(), asO = browser();
-  await asA("POST", "/platform/api/auth/login", { email: `ia-${tag}@example.com`, password: pw });
+  const sup = await store.platform.addSuperAdmin({ email: `isup-${tag}@example.com`, name: "Super" }); await store.users.setPassword(sup.id, hashPassword(pw));
+  const asA = browser(), asStaff = browser(), asO = browser(), asSchoolAdmin = browser();
+  await asA("POST", "/platform/api/auth/login", { email: `isup-${tag}@example.com`, password: pw });          // platform admin does the importing
+  await asSchoolAdmin("POST", "/platform/api/auth/login", { email: `ia-${tag}@example.com`, password: pw });
   await asStaff("POST", "/platform/api/auth/login", { email: `is-${tag}@example.com`, password: pw });
   await asO("POST", "/platform/api/auth/login", { email: `io-${tag}@example.com`, password: pw });
   const P = `/platform/api/schools/${S.id}`;
@@ -304,6 +306,8 @@ test("API: preview, import, export, scoping", { skip: !DB && "TEST_DATABASE_URL 
   assert.strictEqual(back.data.agent.instructions, imp.data.agent.instructions);
 
   assert.strictEqual((await asA("POST", `${P}/agents/import`, { file: { hello: 1 } })).status, 400);
+  assert.strictEqual((await asSchoolAdmin("POST", `${P}/agents/import`, { file: retellSingle, preview: true })).status, 403, "a school's own admin can't import");
+  assert.strictEqual((await asSchoolAdmin("GET", `${P}/agents/${imp.data.agent.id}/export`)).status, 403, "a school's own admin can't export");
   assert.strictEqual((await asStaff("POST", `${P}/agents/import`, { file: retellSingle })).status, 403, "staff are view only");
   assert.strictEqual((await asO("POST", `${P}/agents/import`, { file: retellSingle })).status, 403, "another school can't import here");
   assert.strictEqual((await asO("GET", `${P}/agents/${imp.data.agent.id}/export`)).status, 403, "another school can't export it");

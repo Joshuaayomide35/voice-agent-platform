@@ -243,7 +243,9 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         return send(res, 201, { agent: a });
       }
       // Import from a JSON file (Retell, Vapi, ElevenLabs or DSS Voice). preview: true only reports.
+      // Platform admins only: schools don't import or export agents themselves.
       if (id === "import" && !sub2 && m === "POST") {
+        if (!ctx.isSuper) throw bad(403, "Only the platform admin can import agents.");
         const b = await readBody(req);
         const r = importAgent(b.file);
         const input = { ...agentInput({ ...r.input, name: str(b.name, 80) || r.name }, { partial: true }), type: "custom" };
@@ -285,7 +287,10 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
         await audit(b.status === "paused" ? "agent.paused" : "agent.resumed", "agent", id, { status: agent.status }, { status: b.status });
         return send(res, 200, { agent: a });
       }
-      if (sub2 === "export" && m === "GET") return send(res, 200, { file: exportAgent(agent) });
+      if (sub2 === "export" && m === "GET") {
+        if (!ctx.isSuper) throw bad(403, "Only the platform admin can export agents.");
+        return send(res, 200, { file: exportAgent(agent) });
+      }
       if (sub2 === "copy" && m === "POST") {
         const { id: _i, school_id, status, version, created_at, updated_at, ...fields } = agent;
         const a = await store.agents.create(sid, { ...fields, type: CHAT_TYPES.includes(agent.type) ? "custom" : agent.type, name: ("Copy of " + agent.name).slice(0, 80), note: `Copied from ${agent.name} v${agent.version}` }, actor);
