@@ -6,6 +6,7 @@ import { useSession, canWrite } from "@/lib/session";
 import { TYPE_LABEL, LANGUAGES, TOOL_INFO, cap } from "@/lib/agents";
 import { DAYS } from "@/lib/options";
 import { Problems } from "@/layout/Shell";
+import { featureOn } from "@/lib/features";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -131,6 +132,7 @@ export default function AgentEditor() {
               <AccordionItem value="phone" className="border-b-0 border-t">
                 <AccordionTrigger icon={PhoneForwarded}>Phone & transfers</AccordionTrigger>
                 <AccordionContent className="space-y-4">
+                  <AgentNumbers schoolId={me.schoolId} agentId={saved.id} canManage={featureOn(me, "phone_calls")} />
                   <Field label="Transfer to a person" id="tn">
                     <Input id="tn" className="num" disabled={ro} placeholder="+15551234567" value={draft.transfer_number || ""} onChange={(e) => set("transfer_number", e.target.value)} />
                     <p className="mt-1 text-xs text-zinc-500">Rings this number when the caller asks for a person. If nobody answers, the agent takes a message and the call is flagged for a callback. Needs the Transfer permission.</p>
@@ -340,6 +342,33 @@ function VoicePick({ label, provider, list, value, onChange, disabled, name, mai
         </Button>
       </div>
       {err && <p className="text-xs text-danger">{err}</p>}
+    </div>
+  );
+}
+
+// The numbers that ring this agent. School admins see them even when the platform admin
+// manages numbers for them; only someone who can manage numbers gets the link to change them.
+function AgentNumbers({ schoolId, agentId, canManage }) {
+  const [nums, setNums] = useState(null);
+  useEffect(() => {
+    get(`/schools/${schoolId}/phone-numbers`).then((r) => setNums((r.numbers || []).filter((n) => n.agent_id === agentId))).catch(() => setNums([]));
+  }, [schoolId, agentId]);
+  return (
+    <div>
+      <Label>Phone number</Label>
+      <div className="mt-1.5 divide-y divide-zinc-200 rounded-md border border-zinc-200">
+        {nums === null && <p className="px-3 py-2 text-xs text-zinc-500">Loading…</p>}
+        {nums && nums.map((n) => (
+          <div key={n.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+            <span><span className="num font-medium">{n.e164}</span>{n.label && <span className="ml-2 text-xs text-zinc-500">{n.label}</span>}</span>
+            {n.status === "active" ? <Status tone="green">Answering</Status> : <Status tone="neutral">Disabled</Status>}
+          </div>
+        ))}
+        {nums && !nums.length && <p className="px-3 py-2 text-xs text-zinc-500">No number yet. This agent only takes web calls.</p>}
+      </div>
+      <p className="mt-1 text-xs text-zinc-500">
+        {canManage ? <>Add or change numbers in <Link to="/phone-numbers" className="text-brand-700 underline-offset-2 hover:underline">Phone Numbers</Link>.</> : "Your platform admin adds and manages phone numbers for you."}
+      </p>
     </div>
   );
 }

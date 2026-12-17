@@ -116,6 +116,14 @@ test("school switches and invite email", { skip: !DB && "TEST_DATABASE_URL not s
   const supNum = await asSuper("POST", `${P}/phone-numbers`, { e164: "+15551230000", source: "byo" });
   assert.notStrictEqual(supNum.status, 403, "platform admin isn't blocked by the phone switch: " + JSON.stringify(supNum.data));
 
+  // ---- a number the platform admin set up: the school sees it but can't change it ----
+  if (supNum.status === 201) {
+    const seen = await asOwner("GET", `${P}/phone-numbers`);
+    assert.strictEqual(seen.status, 200);
+    assert.ok(seen.data.numbers.some((x) => x.e164 === "+15551230000"), "school admin sees the number");
+    assert.strictEqual((await asOwner("PATCH", `${P}/phone-numbers/${supNum.data.number.id}`, { label: "Mine" })).status, 403, "but can't change it");
+  }
+
   // ---- the platform admin turns them on: allowed ----
   assert.strictEqual((await asSuper("PATCH", `/platform/api/admin/schools/${sid}`, { features: { knowledge_upload: true, platform_api: true } })).status, 200);
   const kb2 = await asOwner("POST", `${P}/knowledge/docs`, { title: "FAQ", content: "# FAQ\n\nOpen 9 to 5." });
