@@ -88,6 +88,7 @@ function createRuntime({ store }) {
       school = await store.platform.schoolByCrmId(identity.schoolId);
       if (!school) return null;
       if (school.features && school.features.web_assistant === false) return { error: "assistant_off" };
+      if (school.minutes_enabled && Number(school.minutes_balance) <= 0) return { error: "no_minutes" };
       agent = identity.audience === "student" ? await store.agents.studentAssistant(school.id) : await store.agents.inAppAssistant(school.id);
       if (!agent) return null;
       if (agent.status !== "active") return { error: "agent_paused" };

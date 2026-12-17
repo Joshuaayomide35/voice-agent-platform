@@ -521,3 +521,86 @@ DO $$ BEGIN
   END IF;
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS agents_one_student_idx ON platform.agents (school_id) WHERE type = 'student_assistant';
+
+-- ============================================================
+-- Milestone 2
+-- ============================================================
+-- Platform-wide settings set by the platform admin (not school data): one row per key.
+CREATE TABLE IF NOT EXISTS platform.platform_settings (
+  key         text        PRIMARY KEY CHECK (key ~ '^[a-z_]{2,60}$'),
+  value       jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  updated_by  uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Call logs sent to the DSS CRM (one per finished call), with retries. See src/platform/crm-logs.js.
+CREATE TABLE IF NOT EXISTS platform.crm_log_deliveries (
+  id            uuid        PRIMARY KEY,
+  school_id     uuid        NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  call_id       uuid        REFERENCES platform.calls (id) ON DELETE SET NULL,
+  is_test       boolean     NOT NULL DEFAULT false,
+  payload       jsonb       NOT NULL,
+  status        text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivering', 'succeeded', 'failed')),
+  attempts      integer     NOT NULL DEFAULT 0,
+  next_retry_at timestamptz NOT NULL DEFAULT now(),
+  last_status   integer,
+  last_error    text,
+  delivered_at  timestamptz,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS crm_log_call_idx ON platform.crm_log_deliveries (call_id) WHERE call_id IS NOT NULL AND NOT is_test;
+CREATE INDEX IF NOT EXISTS crm_log_due_idx ON platform.crm_log_deliveries (next_retry_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS crm_log_school_idx ON platform.crm_log_deliveries (school_id, created_at DESC);
+
+-- Prepaid minutes (Milestone 2). Off = no limit (as before). On = calls use the balance;
+-- at zero, new calls stop (a call already running finishes). See src/platform/minutes.js.
+ALTER TABLE platform.schools ADD COLUMN IF NOT EXISTS minutes_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE platform.schools ADD COLUMN IF NOT EXISTS minutes_balance numeric(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE platform.schools ADD COLUMN IF NOT EXISTS minutes_low_alert integer NOT NULL DEFAULT 30 CHECK (minutes_low_alert BETWEEN 0 AND 100000);
+CREATE TABLE IF NOT EXISTS platform.minute_ledger (
+  id            uuid          PRIMARY KEY,
+  school_id     uuid          NOT NULL REFERENCES platform.schools (id) ON DELETE CASCADE,
+  kind          text          NOT NULL CHECK (kind IN ('top_up', 'correction', 'call')),
+  minutes       numeric(12,2) NOT NULL,          -- + added, - used
+  balance_after numeric(12,2) NOT NULL,
+  call_id       uuid          REFERENCES platform.calls (id) ON DELETE SET NULL,
+  note          text          NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  created_by    uuid          REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at    timestamptz   NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS minute_ledger_call_idx ON platform.minute_ledger (call_id) WHERE kind = 'call' AND call_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS minute_ledger_school_idx ON platform.minute_ledger (school_id, created_at DESC);
+
+-- Agent templates made by the platform admin (Milestone 2). school_id NULL = offered to every school
+-- (the platform library pattern). body is an agent file (src/platform/agent-import.js), without
+-- anything that belongs to one school (guides, phone numbers, webhooks, transfers).
+CREATE TABLE IF NOT EXISTS platform.agent_templates (
+  id          uuid        PRIMARY KEY,
+  school_id   uuid        REFERENCES platform.schools (id) ON DELETE CASCADE,
+  name        text        NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  description text        NOT NULL DEFAULT '' CHECK (length(description) <= 300),
+  type        text        NOT NULL DEFAULT 'custom',
+  body        jsonb       NOT NULL,
+  status      text        NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'hidden')),
+  created_by  uuid        REFERENCES platform.users (id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_templates_school_idx ON platform.agent_templates (school_id, status);
+
+-- Website agent (Milestone 2): one chat and voice widget per school for its own website.
+-- public_key goes in the embed code; it only works on the allowed websites.
+CREATE TABLE IF NOT EXISTS platform.website_widgets (
+  school_id       uuid        PRIMARY KEY REFERENCES platform.schools (id) ON DELETE CASCADE,
+  public_key      text        NOT NULL UNIQUE CHECK (public_key ~ '^wk_[A-Za-z0-9]{20,40}$'),
+  agent_id        uuid        REFERENCES platform.agents (id) ON DELETE SET NULL,
+  enabled         boolean     NOT NULL DEFAULT false,
+  allowed_origins text[]      NOT NULL DEFAULT '{}',
+  title           text        NOT NULL DEFAULT 'Questions? Ask us' CHECK (length(title) BETWEEN 1 AND 60),
+  welcome         text        NOT NULL DEFAULT '' CHECK (length(welcome) <= 300),
+  color           text        NOT NULL DEFAULT '#005696' CHECK (color ~ '^#[0-9A-Fa-f]{6}$'),
+  chat_enabled    boolean     NOT NULL DEFAULT true,
+  voice_enabled   boolean     NOT NULL DEFAULT true,
+  position        text        NOT NULL DEFAULT 'right' CHECK (position IN ('left', 'right')),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);

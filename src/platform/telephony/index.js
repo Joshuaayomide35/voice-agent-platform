@@ -121,6 +121,10 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
   // ---------- outbound ----------
   async function placeCall({ schoolId, agent, number, to, campaign, contact, user, isTest, base }) {
     await warm();
+    if (!isTest) {   // prepaid minutes used up: no new calls (test calls from the editor are free)
+      const sch = await store.school.get(schoolId);
+      if (sch && sch.minutes_enabled && Number(sch.minutes_balance) <= 0) throw bad(402, "This school has no call minutes left. The platform admin can add more in Schools.");
+    }
     const carrier = carriers.get(number.carrier);
     if (!carrier.configured(number.credential_ref)) throw bad(503, "Phone calls are not set up yet: add the Twilio account details (" + number.credential_ref + "_ACCOUNT_SID and " + number.credential_ref + "_AUTH_TOKEN) to Key Vault or the server settings.");
     base = base || configuredBase;

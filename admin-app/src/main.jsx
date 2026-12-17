@@ -25,6 +25,9 @@ import LiveNow from "@/pages/LiveNow";
 import FollowUps from "@/pages/FollowUps";
 import Telephony from "@/pages/Telephony";
 import FeatureOff from "@/pages/FeatureOff";
+import CrmLogs from "@/pages/CrmLogs";
+import AgentTemplates from "@/pages/AgentTemplates";
+import WebsiteAgent from "@/pages/WebsiteAgent";
 import { pageOn } from "@/lib/features";
 
 function Home() {
@@ -67,12 +70,15 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="campaigns/:id" element={<SchoolOnly page="/campaigns"><CampaignDetail /></SchoolOnly>} />
             <Route path="crm-api" element={<SchoolOnly page="/crm-api"><Integrations /></SchoolOnly>} />
             <Route path="crm-api/:tab" element={<SchoolOnly page="/crm-api"><Integrations /></SchoolOnly>} />
+            <Route path="website-agent" element={<SchoolOnly page="/website-agent"><WebsiteAgent /></SchoolOnly>} />
             <Route path="api-docs" element={<SchoolOnly page="/api-docs"><ApiReference /></SchoolOnly>} />
             <Route path="live" element={<LiveNow />} />
             <Route path="analytics" element={<Analytics />} />
             <Route path="analytics/:tab" element={<Analytics />} />
             <Route path="follow-ups" element={<FollowUps />} />
             <Route path="platform-telephony" element={<Telephony />} />
+            <Route path="crm-call-logs" element={<CrmLogs />} />
+            <Route path="agent-templates" element={<AgentTemplates />} />
             <Route path=":section" element={<SchoolOnly><Upcoming /></SchoolOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

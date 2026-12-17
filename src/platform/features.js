@@ -4,6 +4,7 @@
 const LABEL = {
   web_assistant: "Built-in assistants",
   knowledge_upload: "Knowledge base uploads",
+  website_agent: "Website agent",
   phone_calls: "Phone calls",
   outbound_campaigns: "Outbound calls",
   crm_actions: "CRM actions",

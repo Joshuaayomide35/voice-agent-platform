@@ -52,7 +52,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
   const sweeper = setInterval(sweep, 60000); sweeper.unref?.();
 
   // Everything the session needs; exported for tests through start().
-  async function sessionFor(agent, school) {
+  async function sessionFor(agent, school, opts = {}) {
     const p = await runtime.promptFor(agent, school);
     const base = config && config.globalSettings ? safe(() => config.globalSettings()) || {} : {};
     const s = applyAgent(base, agent, school);
@@ -70,7 +70,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
       fill(p.instructions),
       "",
       "## This call",
-      "This is a live voice call in the web browser (a test call from the school's admin console). Keep replies short and natural for speech.",
+      opts.live ? "This is a live voice call from a visitor on the school's website (a student, a parent or someone interested in lessons). Keep replies short and natural for speech." : "This is a live voice call in the web browser (a test call from the school's admin console). Keep replies short and natural for speech.",
       lang ? `Always speak ${lang}.` : "Answer in the language the caller speaks.",
       docs.length ? `Your knowledge base has ${docs.length} guide${docs.length === 1 ? "" : "s"}: ${docs.slice(0, 40).map((d) => `"${d.title}"`).join(", ")}. Look things up with search_agent_knowledge.` : "You have no knowledge base guides attached.",
     ].join("\n");
@@ -85,11 +85,12 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
   }
   function safe(f) { try { return f(); } catch (_) { return null; } }
 
-  async function start(sid, agent, actor) {
+  // opts.live: a real visitor (website agent), not an editor test: saved as a normal web call.
+  async function start(sid, agent, actor, opts = {}) {
     const k = key();
     if (!k) throw bad(503, "OpenAI isn't set up on the server yet. Add OPENAI_API_KEY (Render: Environment, Azure: Key Vault) and try again.", { error: "openai_not_configured" });
     const school = await store.school.get(sid);
-    const sess = await sessionFor(agent, school);
+    const sess = await sessionFor(agent, school, opts);
     const body = {
       expires_after: { anchor: "created_at", seconds: 600 },
       session: {
@@ -113,7 +114,7 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
     if (!r.ok) throw openaiError(r.status, data);
     const id = crypto.randomUUID();
     sweep();
-    calls.set(id, { id, schoolId: sid, agentId: agent.id, agentName: agent.name, model: sess.model, pii: settingsOf(agent).security.pii_redaction, version: agent.version, by: actor ? actor.email : null, started: Date.now(), expires: Date.now() + TTL_MS,
+    calls.set(id, { id, live: !!opts.live, caller: opts.caller || null, schoolId: sid, agentId: agent.id, agentName: agent.name, model: sess.model, pii: settingsOf(agent).security.pii_redaction, version: agent.version, by: actor ? actor.email : null, started: Date.now(), expires: Date.now() + TTL_MS,
       kb: sess.scoped.kb, rows: sess.scoped.rows, docs: sess.docs, queries: [], ended: false });
     log.info("web_call_started", { agentId: agent.id, guides: sess.docs.length });
     return {
@@ -197,11 +198,11 @@ function createWebCalls({ store, runtime, env = {}, fetchImpl = globalThis.fetch
     const lat = (Array.isArray(b.latencies) ? b.latencies : []).map(Number).filter((x) => Number.isFinite(x) && x > 0 && x < 15000).slice(0, 500);
     const u = usage || pricing.EMPTY();
     const started = new Date(c.started);
-    const row = await tel.calls.create(sid, { agent_id: c.agentId, agent_name: c.agentName, channel: "web", direction: "inbound", provider: "openai", status: "in_progress", is_test: true });
+    const row = await tel.calls.create(sid, { agent_id: c.agentId, agent_name: c.agentName, channel: "web", direction: "inbound", provider: "openai", status: "in_progress", is_test: !c.live });
     c.savedId = row.id;
     await tel.calls.update(sid, row.id, {
       end_reason: String(b.reason || "user_ended").replace(/[^a-z0-9_ -]/gi, "").slice(0, 40) || "user_ended",
-      answered_at: started.toISOString(), caller_name: c.by || null,
+      answered_at: started.toISOString(), caller_name: c.live ? c.caller || "Website visitor" : c.by || null,
       openai_cost_usd: usd, input_tokens: u.input_tokens, output_tokens: u.output_tokens, cached_tokens: u.cached_tokens,
       avg_latency_ms: lat.length ? Math.round(lat.reduce((a, x) => a + x, 0) / lat.length) : null,
       usage_detail: usage ? { ...usage, model: c.model, source: "usage" } : { model: c.model, source: "duration" },

@@ -23,10 +23,11 @@ const FEATURES = {
   crm_actions: false,
   platform_api: false,
   knowledge_upload: true,
+  website_agent: true,      // the chat and voice agent on the school's own website (Milestone 2)
 };
 const features = (f) => ({ ...FEATURES, ...(f && typeof f === "object" ? f : {}) });
 
-const SCHOOL_COLS = "id, name, crm_school_id, status, timezone, working_hours, features, created_at, updated_at";
+const SCHOOL_COLS = "id, name, crm_school_id, status, timezone, working_hours, features, minutes_enabled, minutes_balance, minutes_low_alert, created_at, updated_at";
 const USER_COLS = "id, school_id, email, name, role, status, last_login_at, created_at, (sso_subject IS NOT NULL) AS sso";
 const schoolRow = (r) => r && { ...r, features: features(r.features) };
 

@@ -28,6 +28,7 @@ export default function Agents() {
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [saveTpl, setSaveTpl] = useState(null);   // agent to save as a template (platform admin)
 
   const load = () => get(`${P}/agents`).then((r) => setAgents(r.agents)).catch(setError);
   useEffect(() => { load(); }, [me.schoolId]); // eslint-disable-line
@@ -38,7 +39,7 @@ export default function Agents() {
   const ownCount = (agents || []).filter((a) => !isBuiltIn(a)).length;
   const builtInCount = (agents || []).length - ownCount;
   const summary = agents ? `${ownCount} ${ownCount === 1 ? "agent" : "agents"}` + (builtInCount ? `, plus ${builtInCount} built-in ${builtInCount === 1 ? "assistant" : "assistants"}` : "") : " ";
-  const rowProps = { nav, editable, isSuper, act, P, onDelete: setDeleting };
+  const rowProps = { nav, editable, isSuper, act, P, onDelete: setDeleting, onSaveTemplate: setSaveTpl };
 
   return (
     <div>
@@ -63,6 +64,8 @@ export default function Agents() {
       )}
 
       <ImportDialog open={importing} onClose={() => setImporting(false)} onImported={(a) => { setImporting(false); nav(`/agents/${a.id}`); }} P={P} />
+
+      <SaveTemplateDialog agent={saveTpl} schoolId={me && me.schoolId} onClose={() => setSaveTpl(null)} />
       <TemplateDialog open={creating} onClose={() => setCreating(false)} onCreated={(a) => { setCreating(false); nav(`/agents/${a.id}`); }} P={P} />
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         {deleting && (
@@ -82,7 +85,7 @@ export default function Agents() {
 
 // One table for either section. Built-in rows show where they work instead of a phone number,
 // and their menu only offers what is allowed (edit, pause).
-function AgentTable({ rows, empty, builtIn = false, nav, editable, isSuper, act, P, onDelete }) {
+function AgentTable({ rows, empty, builtIn = false, nav, editable, isSuper, act, P, onDelete, onSaveTemplate }) {
   return (
     <Table className="min-w-[860px] table-fixed">
       <TableHeader>
@@ -121,6 +124,7 @@ function AgentTable({ rows, empty, builtIn = false, nav, editable, isSuper, act,
                 <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${a.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => nav(`/agents/${a.id}`)}>{editable ? "Edit" : "View"}</DropdownMenuItem>
+                  {isSuper && !builtIn && <DropdownMenuItem onSelect={() => onSaveTemplate(a)}>Save as template</DropdownMenuItem>}
                   {isSuper && !builtIn && <DropdownMenuItem onSelect={() => act(() => downloadAgent(P, a))}>Export JSON</DropdownMenuItem>}
                   {editable && <>
                     {!builtIn && <DropdownMenuItem onSelect={() => act(async () => { const r = await post(`${P}/agents/${a.id}/copy`); nav(`/agents/${r.agent.id}`); })}>Copy</DropdownMenuItem>}
@@ -294,7 +298,7 @@ function TemplateDialog({ open, onClose, onCreated, P }) {
               {templates.map((t) => (
                 <label key={t.key} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-zinc-50 has-[:checked]:bg-brand-50/40">
                   <input type="radio" name="tpl" value={t.key} checked={pick === t.key} onChange={() => setPick(t.key)} className="mt-1 accent-brand-600" />
-                  <span><span className="block text-sm font-medium">{t.name}</span><span className="block text-xs text-zinc-500">{t.description}</span></span>
+                  <span className="min-w-0 flex-1"><span className="flex items-center gap-2 text-sm font-medium">{t.name}{!t.built_in && <Tag tone="brand">DSS template</Tag>}</span><span className="block text-xs text-zinc-500">{t.description}</span></span>
                 </label>
               ))}
               {!templates.length && <p className="px-3 py-3 text-sm text-zinc-500">Loading templates…</p>}
@@ -310,6 +314,50 @@ function TemplateDialog({ open, onClose, onCreated, P }) {
             <Button type="submit" disabled={busy || (start === "template" && !templates.length)}>{busy ? "Creating…" : "Create agent"}</Button>
           </div>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Platform admin: save one of this school's agents as a template every school can start from.
+function SaveTemplateDialog({ agent, schoolId, onClose }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(null);
+  useEffect(() => { if (agent) { setName(agent.name); setDescription(""); setError(null); setDone(null); } }, [agent]);
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { const r = await post("/admin/agent-templates", { name: name.trim(), description: description.trim(), from_agent: { school_id: schoolId, agent_id: agent.id } }); setDone(r.template); }
+    catch (err) { setError(err); } finally { setBusy(false); }
+  }
+  return (
+    <Dialog open={!!agent} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogTitle>{done ? "Template saved" : "Save as template"}</DialogTitle>
+        <DialogDescription>
+          {done ? `Every school can now pick "${done.name}" when they create an agent. Manage it in Agent Templates.`
+            : "Every school can start a new agent from it. Its prompt, welcome message, voice and settings are copied. This school's guides, numbers and webhooks are not."}
+        </DialogDescription>
+        {done ? <div className="flex justify-end"><Button onClick={onClose}>Done</Button></div> : (
+          <form onSubmit={save} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="st-name">Template name</Label>
+              <Input id="st-name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="st-desc">What it's for</Label>
+              <Input id="st-desc" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Answers new students and books a first lesson" />
+            </div>
+            <Problems error={error} />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+              <Button type="submit" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Save template"}</Button>
+            </div>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );

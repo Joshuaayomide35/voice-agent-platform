@@ -7,7 +7,7 @@ const log = require("../log");
 const { hashPassword, verifyPassword } = require("../admin");
 const { contextFrom, access, requireSuper } = require("./tenancy");
 const { createStore, isUuid, FEATURES } = require("./store");
-const { createAgentsApi } = require("./agents-api");
+const { createAgentsApi, agentInput } = require("./agents-api");
 const { createTelephony } = require("./telephony");
 const { createSecrets } = require("./secrets");
 const { createCrm } = require("./crm");
@@ -19,6 +19,13 @@ const { createReports } = require("./reports");
 const { openapi, postman } = require("./openapi");
 const { createRuntime } = require("./runtime");
 const { createWebCalls } = require("./webcall");
+const { createCrmLogs } = require("./crm-logs");
+const { createMinutes } = require("./minutes");
+const { createAgentTemplates } = require("./agent-templates");
+const { createWebsite } = require("./website");
+const { createSetupGuide } = require("./setup-guide");
+const { requireFeature } = require("./features");
+const { TYPES: AGENT_TYPES, CHAT_TYPES } = require("./agents");
 
 const SESSION_HOURS = 12;
 const INVITE_HOURS = 72, RESET_HOURS = 2;
@@ -274,7 +281,8 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   const runtime = store ? createRuntime({ store }) : null;
   // Live OpenAI web calls (Agent Editor > Test). getTel: test calls are kept in Calls.
   const webCalls = store ? createWebCalls({ store, runtime, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch, config, getTel: () => (telephony ? telephony.tel : null), getFinalize: () => (telephony ? telephony.finalize : null), now: telephonyDeps.now || (() => new Date()) }) : null;
-  const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env, webCalls }) : null;
+  const agentTemplates = store ? createAgentTemplates({ pool: store.pool, TYPES: AGENT_TYPES, CHAT_TYPES }) : null;
+  const agentsApi = store ? createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env, webCalls, agentTemplates }) : null;
   // Phase 3: phone numbers, calls, transfers and campaigns.
   // Phase 4: secrets by reference, CRM connector, signed webhooks.
   const secrets = store ? createSecrets({ pool: store.pool, fetchImpl: telephonyDeps.fetchImpl }) : null;
@@ -283,14 +291,79 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   // Phase 5: usage & cost roll-ups and email alerts, run when a call ends.
   const usage = store ? createUsage({ pool: store.pool }) : null;
   const notifier = store ? createNotifier({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl, appUrl: process.env.PLATFORM_PUBLIC_URL || "" }) : null;
+  const crmLogs = store ? createCrmLogs({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl, now: telephonyDeps.now }) : null;
+  const minutes = store ? createMinutes({ pool: store.pool, notifier, now: telephonyDeps.now }) : null;
   const afterCall = async (call) => {
     await usage.rollupCall(call.school_id, call.created_at);
+    await minutes.charge(call);   // Milestone 2: prepaid minutes (never throws)
+    await crmLogs.queue(call);   // Milestone 2: the call log goes to the DSS CRM (never throws)
     if ((call.needs_attention || call.callback_requested) && !call.is_test) await notifier.callFlagged(call);
   };
   const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now, crm, events: webhooks, secrets, onFinalized: afterCall }) : null;
+  // Milestone 2: the setup guide (onboarding agent for new schools).
+  const setupGuide = store ? createSetupGuide({ store, pool: store.pool, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch }) : null;
+  const guideUse = new Map();   // user id -> { n, until }: at most 40 questions per 10 minutes
+  // Milestone 2: the website agent (public widget routes under /w/).
+  const website = store ? createWebsite({ store, pool: store.pool, runtime, webCalls, getTel: () => (telephony ? telephony.tel : null), getFinalize: () => (telephony ? telephony.finalize : null),
+    env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch, now: telephonyDeps.now, isAppOrigin: (o) => allowedAppOrigin(o) }) : null;
   const integrations = store ? createIntegrations({ store, telephony, agentsApi, crm, webhooks, secrets, send, readBody }) : null;
   let webSessions = () => [];
   const reports = store ? createReports({ store, telephony, usage, notifier, send, readBody, now: telephonyDeps.now || (() => new Date()), webSessions: () => webSessions() }) : null;
+
+  // ---------- agent templates (platform admin) ----------
+  async function templatesApi(req, res, p, actor, auditCtx) {
+    const m = req.method;
+    const au = (a, id, after) => auditCtx(null, a, "agent_template", id, null, after);
+    if (!p.length && m === "GET") return send(res, 200, { templates: await agentTemplates.list({ all: true }) });
+    if (!p.length && m === "POST") {
+      const b = await readBody(req);
+      let agent = null;
+      if (b.from_agent) {
+        if (!isUuid(b.from_agent.school_id) || !isUuid(b.from_agent.agent_id)) throw bad(400, "Pick the agent to save as a template.");
+        agent = await store.agents.get(b.from_agent.school_id, b.from_agent.agent_id);
+        if (!agent || CHAT_TYPES.includes(agent.type)) throw bad(400, "That agent can't be saved as a template.");
+      }
+      const t = await agentTemplates.create(b, { userId: actor.id, agent, agentInput });
+      await au("agent_template.created", t.id, { name: t.name, from_agent: agent ? agent.id : null });
+      return send(res, 201, { template: t });
+    }
+    if (isUuid(p[0]) && p.length === 1 && m === "GET") { const t = await agentTemplates.get(p[0]); return t ? send(res, 200, { template: t }) : send(res, 404, { error: "not_found" }); }
+    if (isUuid(p[0]) && p.length === 1 && m === "PATCH") {
+      const t = await agentTemplates.update(p[0], await readBody(req), { agentInput });
+      if (!t) return send(res, 404, { error: "not_found" });
+      await au("agent_template.updated", t.id, { name: t.name, status: t.status });
+      return send(res, 200, { template: t });
+    }
+    if (isUuid(p[0]) && p.length === 1 && m === "DELETE") {
+      const t = await agentTemplates.get(p[0]);
+      if (!t || !(await agentTemplates.remove(p[0]))) return send(res, 404, { error: "not_found" });
+      await au("agent_template.deleted", p[0], { name: t.name });
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { error: "not_found" });
+  }
+
+  // ---------- CRM call logs (platform admin) ----------
+  async function crmLogsApi(req, res, p, actor, auditCtx) {
+    const m = req.method;
+    const au = (a, after) => auditCtx(null, a, "crm_logs", null, null, after);
+    if (!p.length && m === "GET") {
+      const sp = new URL(req.url, "http://x").searchParams;
+      return send(res, 200, { settings: await crmLogs.settings(), ...(await crmLogs.recent({ status: sp.get("status") || null })) });
+    }
+    if (!p.length && m === "PUT") {
+      const r = await crmLogs.update(await readBody(req), actor.id);
+      await au("crm_logs.updated", { enabled: r.settings.enabled, url: r.settings.url, include_transcript: r.settings.include_transcript, include_test_calls: r.settings.include_test_calls });
+      return send(res, 200, r);
+    }
+    if (p[0] === "secret" && m === "POST") { const r = await crmLogs.rotate(actor.id); await au("crm_logs.secret_rotated", {}); return send(res, 200, r); }
+    if (p[0] === "test" && m === "POST") { const b = await readBody(req); const r = await crmLogs.sendTest(isUuid(b.school_id) ? b.school_id : null); return send(res, 200, r); }
+    if (p[0] === "backfill" && m === "POST") { const b = await readBody(req); const n = await crmLogs.backfill(b.days); await au("crm_logs.backfilled", { days: b.days, queued: n }); return send(res, 200, { queued: n }); }
+    if (p[0] === "deliveries" && isUuid(p[1]) && p[2] === "retry" && m === "POST") {
+      return (await crmLogs.retry(p[1])) ? send(res, 200, { ok: true }) : send(res, 404, { error: "not_found" });
+    }
+    return send(res, 404, { error: "not_found" });
+  }
 
   // ---------- routes ----------
   async function api(req, res, url, raw, ctx) {
@@ -349,6 +422,8 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     // ---- super admin ----
     if (parts[0] === "admin") {
       requireSuper(ctx);
+      if (parts[1] === "crm-logs") return crmLogsApi(req, res, parts.slice(2), actor, auditCtx);
+      if (parts[1] === "agent-templates") return templatesApi(req, res, parts.slice(2), actor, auditCtx);
       if (parts[1] === "knowledge") return agentsApi.admin(req, res, parts.slice(1), actor, (a, t, i, b, af) => auditCtx(null, a, t, i, b, af));
       if (parts[1] === "schools") {
         if (parts.length === 2 && m === "GET") return send(res, 200, { schools: await store.platform.schools({ q: new URL(req.url, "http://x").searchParams.get("q") || "" }) });
@@ -380,6 +455,20 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
           const action = input.status && input.status !== before.status ? (input.status === "paused" ? "school.paused" : "school.resumed") : "school.updated";
           await auditCtx(sid, action, "school", sid, before, input);
           return send(res, 200, { school: s });
+        }
+        if (parts[3] === "minutes" && parts.length === 4 && m === "PATCH") {
+          if (!(await store.school.get(sid))) return send(res, 404, { error: "not_found" });
+          const b = await readBody(req);
+          const st = await minutes.configure(sid, b);
+          await auditCtx(sid, "minutes.configured", "school", sid, null, { enabled: b.enabled, low_alert: b.low_alert });
+          return send(res, 200, { minutes: st });
+        }
+        if (parts[3] === "minutes" && parts[4] === "top-up" && m === "POST") {
+          if (!(await store.school.get(sid))) return send(res, 404, { error: "not_found" });
+          const b = await readBody(req);
+          const st = await minutes.topUp(sid, b, actor.id);
+          await auditCtx(sid, Number(b.minutes) > 0 ? "minutes.added" : "minutes.corrected", "school", sid, null, { minutes: Number(b.minutes), note: String(b.note || "").slice(0, 300), balance: st.balance });
+          return send(res, 200, { minutes: st });
         }
         // Delete for good. Only a paused school, and only when the exact name is typed back.
         if (parts.length === 3 && m === "DELETE") {
@@ -455,6 +544,43 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
       if (!isUuid(sid)) return send(res, 404, { error: "not_found" });
       access(ctx, sid, write ? "write" : "read");
       const sub = parts[2] || "";
+      // Setup guide (Milestone 2): checklist and help assistant for the school's admins.
+      if (sub === "setup-guide") {
+        if (parts.length === 3 && m === "GET") return send(res, 200, await setupGuide.progress(sid, ctx));
+        if (m === "POST" && (parts[3] === "chat" || parts[3] === "voice") && parts.length === 4) {
+          const u = guideUse.get(actor.id);
+          const cur = u && u.until > Date.now() ? u : { n: 0, until: Date.now() + 10 * 60000 };
+          if (++cur.n > 40) throw bad(429, "That's a lot of questions in a short time. Try again in a few minutes.");
+          guideUse.set(actor.id, cur);
+          if (parts[3] === "voice") return send(res, 200, await setupGuide.voice(sid, ctx));
+          const b = await readBody(req);
+          return send(res, 200, await setupGuide.chat(sid, ctx, b.messages));
+        }
+        return send(res, 404, { error: "not_found" });
+      }
+      // Website agent (Milestone 2): the school's own chat and voice widget.
+      if (sub === "website") {
+        const sch = await store.school.get(sid);
+        if (write) requireFeature(sch, "website_agent", ctx);
+        const base = (process.env.PLATFORM_API_URL || process.env.TELEPHONY_PUBLIC_URL || ((req.headers["x-forwarded-proto"] || "https").split(",")[0] + "://" + req.headers.host)).replace(/\/$/, "");
+        const view = async (w) => ({ widget: w, script_url: base + "/w/widget.js",
+          agents: (await store.agents.list(sid)).filter((a) => !CHAT_TYPES.includes(a.type)).map((a) => ({ id: a.id, name: a.name, status: a.status })) });
+        if (parts.length === 3 && m === "GET") return send(res, 200, await view(await website.get(sid)));
+        if (parts.length === 3 && m === "PUT") {
+          const b = await readBody(req);
+          const w = await website.update(sid, b);
+          await auditCtx(sid, "website_agent.updated", "website_widget", sid, null, { enabled: w.enabled, agent_id: w.agent_id, allowed_origins: w.allowed_origins, chat: w.chat_enabled, voice: w.voice_enabled });
+          return send(res, 200, await view(w));
+        }
+        if (parts[3] === "new-key" && parts.length === 4 && m === "POST") {
+          const w = await website.rotateKey(sid);
+          await auditCtx(sid, "website_agent.key_changed", "website_widget", sid, null, {});
+          return send(res, 200, await view(w));
+        }
+        return send(res, 404, { error: "not_found" });
+      }
+      // Prepaid minutes: the school reads its balance and history; only the platform admin changes them.
+      if (sub === "minutes" && parts.length === 3 && m === "GET") return send(res, 200, { minutes: await minutes.status(sid), ...(await minutes.ledger(sid)) });
       if (sub === "agents" || sub === "knowledge") {
         const r = await agentsApi.school(req, res, sid, parts.slice(2), ctx, actor, (a, t, i, b, af) => auditCtx(sid, a, t, i, b, af));
         if (r !== null) return r;
@@ -592,6 +718,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
   const studentPortal = store && agentsApi && testTokens ? require("./student-portal").createStudentPortal({ store, testTokens, ensureStudent: agentsApi.ensureStudent, env }) : null;
 
   function handleAll(req, res) {
+    if (website && website.handle(req, res)) return true;
     if (studentPortal && studentPortal.handle(req, res)) return true;
     if (telephony && telephony.handle(req, res)) return true;
     if (integrations && integrations.handleV1(req, res)) return true;
@@ -606,10 +733,15 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     }
     return handle(req, res);
   }
-  return { handle: handleAll, enabled, store, runtime, webCalls, agentsApi, telephony, webhooks, crm, secrets, integrations, usage, notifier, reports,
+  return { handle: handleAll, enabled, store, runtime, webCalls, agentsApi, telephony, webhooks, crm, secrets, integrations, usage, notifier, reports, crmLogs, minutes, website, agentTemplates, setupGuide,
     // The Nicky web chats (Live Now) and their end (kept as "web" calls).
     attachWebSessions: (fn) => { webSessions = fn; },
-    webChatEnded: (sess, reason) => (reports && sess && sess.platformSchoolId ? reports.recordWebChat(sess, reason) : Promise.resolve(null)),
+    webChatEnded: async (sess, reason) => {
+      if (!(reports && sess && sess.platformSchoolId)) return null;
+      const id = await reports.recordWebChat(sess, reason);
+      if (id) { const c = await telephony.tel.calls.get(sess.platformSchoolId, id).catch(() => null); if (c) { await minutes.charge(c); await crmLogs.queue(c); } }
+      return id;
+    },
     purge: () => store && store.sessions.purge() };
 }
 

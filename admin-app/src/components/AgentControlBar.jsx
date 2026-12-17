@@ -142,7 +142,7 @@ export default function AgentControlBar({ draft, set, voices, ro }) {
             {PROVIDERS.map((p) => (
               <DropdownMenuItem key={p.key} onSelect={() => setProvider(p.key)}>
                 <ProviderMark provider={p.key} />
-                <span className="flex-1"><span className="block">{p.name}</span><span className="block text-xs text-zinc-500">{p.note}</span></span>
+                <span className="flex-1"><span className="block">{p.name}</span><span className="block text-xs text-zinc-500">{voices.ready && voices.ready[p.key] === false ? "Key not set on the server yet" : p.note}</span></span>
                 {p.key === draft.provider && <Check className="h-4 w-4 text-zinc-900" />}
               </DropdownMenuItem>
             ))}
@@ -169,6 +169,7 @@ export default function AgentControlBar({ draft, set, voices, ro }) {
               <div className="flex items-center justify-between"><Label htmlFor="pop-speed" className="text-xs font-normal text-zinc-600">Speaking speed</Label><span className="num text-zinc-700">{Number(draft.speed).toFixed(2)}×</span></div>
               <input id="pop-speed" type="range" min="0.75" max="1.5" step="0.05" disabled={ro} value={draft.speed} onChange={(e) => set("speed", Number(e.target.value))} className="w-full accent-brand-600" />
               {draft.provider !== "openai" && <p className="text-xs text-zinc-500">Grok voices speak at their normal pace.</p>}
+              {voices.ready && voices.ready[draft.provider] === false && <p className="text-xs text-zinc-700">{prov.short} isn't set up on the server yet, so calls use the backup provider (if one is set) until the key is added.</p>}
             </div>
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="pop-max" className="text-xs font-normal text-zinc-600">Max call length</Label>

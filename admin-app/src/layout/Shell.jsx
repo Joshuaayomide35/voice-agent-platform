@@ -1,9 +1,8 @@
-import { NavLink, Outlet, useNavigate, useMatch } from "react-router-dom";
+import { NavLink, Link, Outlet, useNavigate, useMatch } from "react-router-dom";
 import BrandMark from "@/components/BrandMark";
 import {
   Bot, BookOpen, Phone, Megaphone, History, Radio, LineChart, Plug, Settings as SettingsIcon,
-  Building2, ScrollText, Users, LayoutGrid, LogOut, EyeOff, ChevronsUpDown, Library, Inbox, PhoneCall,
-} from "lucide-react";
+  Building2, ScrollText, Users, LayoutGrid, LogOut, EyeOff, ChevronsUpDown, Library, Inbox, PhoneCall, Send, LayoutTemplate, Globe } from "lucide-react";
 import { useSession, ROLE_LABEL } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -13,14 +12,14 @@ import { pageOn, pageHiddenFromSchool } from "@/lib/features";
 const SCHOOL_NAV = [
   { group: null, items: [{ to: "/dashboard", label: "Home", icon: LayoutGrid }] },
   { group: "Build", items: [{ to: "/agents", label: "Agents", icon: Bot }, { to: "/knowledge", label: "Knowledge Base", icon: BookOpen }] },
-  { group: "Deploy", items: [{ to: "/phone-numbers", label: "Phone Numbers", icon: Phone }, { to: "/campaigns", label: "Campaigns", icon: Megaphone }] },
+  { group: "Deploy", items: [{ to: "/phone-numbers", label: "Phone Numbers", icon: Phone }, { to: "/campaigns", label: "Campaigns", icon: Megaphone }, { to: "/website-agent", label: "Website Agent", icon: Globe }] },
   { group: "Data", items: [{ to: "/calls", label: "Calls", icon: History }] },
   { group: "Monitor", items: [{ to: "/live", label: "Live Now", icon: Radio }, { to: "/analytics", label: "Analytics", icon: LineChart }] },
   { group: "System", items: [{ to: "/crm-api", label: "CRM & API", icon: Plug }, { to: "/settings", label: "Settings", icon: SettingsIcon }] },
 ];
 // Platform admins outside a school: reports across every school.
 const PLATFORM_MONITOR = { group: "Monitor", items: [{ to: "/live", label: "Live Now", icon: Radio }, { to: "/analytics", label: "Analytics", icon: LineChart }, { to: "/follow-ups", label: "Follow-ups", icon: Inbox }] };
-const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/platform-telephony", label: "Telephony", icon: PhoneCall }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
+const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/platform-telephony", label: "Telephony", icon: PhoneCall }, { to: "/crm-call-logs", label: "CRM Call Logs", icon: Send }, { to: "/agent-templates", label: "Agent Templates", icon: LayoutTemplate }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
 
 function NavItem({ to, label, icon: Icon, hidden }) {
   return (
@@ -91,6 +90,7 @@ export default function Shell() {
           </div>
         </aside>
         <main className={cn("min-w-0 flex-1", fullBleed ? "flex flex-col overflow-hidden" : "overflow-y-auto")}>
+          <MinutesNotice me={me} />
           <MobileBar groups={groups} />
           {fullBleed ? <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden"><Outlet /></div> : <div className="px-6 py-5"><Outlet /></div>}
         </main>
@@ -132,3 +132,19 @@ export function Problems({ error }) {
 }
 
 export { Button };
+
+// A school with prepaid minutes that are low or used up sees it on every page.
+function MinutesNotice({ me }) {
+  const s = me && me.school;
+  if (!s || !s.minutes_enabled) return null;
+  const bal = Number(s.minutes_balance), low = Number(s.minutes_low_alert);
+  if (bal > low) return null;
+  const empty = bal <= 0;
+  return (
+    <div role="status" className={cn("border-b px-6 py-2 text-sm", empty ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-800")}>
+      {empty ? "Your call minutes are used up, so new calls aren't answered. " : `Only ${Math.max(0, Math.floor(bal))} call minutes left. `}
+      {me.role === "super_admin" ? "Add minutes in Schools." : "Contact your platform admin to add more."}
+      {" "}<Link to="/settings/minutes" className="font-medium underline underline-offset-2">See minutes</Link>
+    </div>
+  );
+}

@@ -279,11 +279,19 @@ function main() {
   } else {
     log.warn("history_off", { note: "DATABASE_URL is not set, chat history is not saved" });
   }
-  svc.server.listen(env.port, env.host, () => log.info("listening", { host: env.host, port: env.port, path: env.wsPath }));
+  const listen = () => svc.server.listen(env.port, env.host, () => log.info("listening", { host: env.host, port: env.port, path: env.wsPath }));
+  // DB_AUTO_SETUP=1: create or update the tables (db/*.sql, safe to run again) before taking traffic.
+  if (process.env.DB_AUTO_SETUP === "1" && env.databaseUrl) {
+    require("../scripts/db-setup").setupDatabase(env.databaseUrl, (m) => log.info("db_setup", { step: m }))
+      .catch((e) => log.error("db_setup_failed", { msg: String(e.message).slice(0, 200) }))
+      .finally(listen);
+  } else listen();
   // Outbound campaigns: background worker on the database job queue (CAMPAIGN_WORKER=0 turns it off).
   if (svc.platform.telephony && process.env.CAMPAIGN_WORKER !== "0") svc.platform.telephony.startWorker(Number(process.env.CAMPAIGN_WORKER_MS) || 15000);
   // Signed webhook deliveries with retries (same switch as the campaign worker).
   if (svc.platform.webhooks && process.env.CAMPAIGN_WORKER !== "0") svc.platform.webhooks.start(Number(process.env.WEBHOOK_WORKER_MS) || 5000);
+  // Call logs to the DSS CRM (Milestone 2), same switch.
+  if (svc.platform.crmLogs && process.env.CAMPAIGN_WORKER !== "0") svc.platform.crmLogs.start(Number(process.env.WEBHOOK_WORKER_MS) || 5000);
   // Phase 5: hourly usage roll-up catch-up (call end rolls up right away).
   if (svc.platform.usage && process.env.CAMPAIGN_WORKER !== "0") svc.platform.usage.startWorker(Number(process.env.USAGE_ROLLUP_MS) || 3600000);
   voices.list({ apiBase: env.xaiApiBase, apiKey: env.xaiKey }).then((c) => {

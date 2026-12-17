@@ -14,6 +14,7 @@ const { toGuide } = require("../kb-docs");
 const { cleanName, kindOf } = require("../kb-media");
 const { cleanFlow, cleanKnowledge, starterFlow, blankFlow } = require("./flow");
 const { importAgent, exportAgent } = require("./agent-import");
+const GROK_VOICES = ["eve", "ara", "rex", "sal", "leo"];   // xAI built-in voices (docs.x.ai)
 const { requireFeature } = require("./features");
 const { cleanSettings, agentWebhookSecret } = require("./agent-settings");
 
@@ -102,7 +103,7 @@ function agentInput(b, { partial }) {
   return o;
 }
 
-function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env, webCalls }) {
+function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, voices, openUpstream, env, webCalls, agentTemplates = null }) {
   // Attached guides must be this agent's own, the school's shared ones or global ones.
   async function checkKnowledge(sid, agentId, input) {
     const want = new Set(input.knowledge ? input.knowledge.ids : []);
@@ -229,6 +230,16 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
       }
       if (!id && m === "POST") {
         const b = await readBody(req);
+        // A template the platform admin made (Milestone 2).
+        if (agentTemplates && /^tpl_/.test(String(b.template || ""))) {
+          const t = await agentTemplates.byKey(b.template);
+          if (!t) throw bad(400, "That template isn't available any more. Pick another one.");
+          const input = agentTemplates.inputFor(t, agentInput, b.name);
+          await checkKnowledge(sid, null, input);
+          const a = await store.agents.create(sid, { ...input, note: `Created from the ${t.name} template` }, actor);
+          await audit("agent.created", "agent", a.id, null, { name: a.name, type: a.type, template: t.name });
+          return send(res, 201, { agent: a });
+        }
         const all = tpl();
         // "blank" = from scratch: nothing pre-written. "custom" = the old minimal starter.
         const blank = b.template === "blank" || b.template == null;
@@ -429,7 +440,9 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
   async function voiceList(req, res) {
     let grok = [];
     try { const c = await voices.list(); grok = c.ids || []; } catch (_) {}
-    return send(res, 200, { grok, openai: OPENAI_VOICES });
+    if (!grok.length) grok = GROK_VOICES;   // xAI's built-in voices, when the live list can't be read
+    const ready = { grok: !!(env.xaiKey || env.xaiTokenUrl), openai: !!env.openaiKey };
+    return send(res, 200, { grok, openai: OPENAI_VOICES, ready });
   }
   async function preview(req, res) {
     const b = await readBody(req);
@@ -448,9 +461,13 @@ function createAgentsApi({ store, send, readBody, mediaDir, testTokens, config, 
       throw bad(502, "Could not play this voice. It may not exist for this provider.");
     }
   }
-  function templateList(req, res) {
+  async function templateList(req, res) {
     const all = tpl();
-    return send(res, 200, { templates: PICKER.map((k) => ({ key: k, name: all[k].name, description: all[k].description })) });
+    const own = agentTemplates ? await agentTemplates.list() : [];
+    return send(res, 200, { templates: [
+      ...PICKER.map((k) => ({ key: k, name: all[k].name, description: all[k].description, built_in: true })),
+      ...own.map((t) => ({ key: t.key, name: t.name, description: t.description, built_in: false, mode: t.mode })),
+    ] });
   }
 
   // GET /kb-files/<id>/<name>: media for chat cards (random id, like an unlisted link).

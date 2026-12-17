@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Search, MoreHorizontal, Plus } from "lucide-react";
 import { get, post, patch, api, formatTime } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { MinutesSheet, fmtMin } from "@/components/Minutes";
 import { FEATURES, FEATURE_GROUPS, defaultFeatures, featureLabel } from "@/lib/features";
 import { PageHeader, Problems } from "@/layout/Shell";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ export default function Schools() {
   const [confirm, setConfirm] = useState(null); // school to pause/resume
   const [invite, setInvite] = useState(null);
   const [deleting, setDeleting] = useState(null); // paused school to delete for good
+  const [minutesFor, setMinutesFor] = useState(null);
 
   const load = async () => { try { setSchools((await get("/admin/schools")).schools); } catch (e) { setError(e); } };
   useEffect(() => { load(); }, []);
@@ -64,6 +66,7 @@ export default function Schools() {
             <TableHead>Status</TableHead>
             <TableHead>Members</TableHead>
             <TableHead>Features on</TableHead>
+            <TableHead>Minutes</TableHead>
             <TableHead>Time zone</TableHead>
             <TableHead>Created</TableHead>
             <TableHead className="w-10" />
@@ -77,6 +80,9 @@ export default function Schools() {
               <TableCell>{s.status === "active" ? <Status tone="green">Active</Status> : <Status tone="amber">Paused</Status>}</TableCell>
               <TableCell className="num">{s.members}</TableCell>
               <TableCell className="num">{Object.values(s.features).filter(Boolean).length} of {FEATURES.length}</TableCell>
+              <TableCell className="whitespace-nowrap">{s.minutes_enabled
+                ? <span className={"num " + (Number(s.minutes_balance) <= 0 ? "text-danger" : Number(s.minutes_balance) <= s.minutes_low_alert ? "text-amber-700" : "text-zinc-900")}>{fmtMin(s.minutes_balance)} min</span>
+                : <span className="text-zinc-500">No limit</span>}</TableCell>
               <TableCell className="text-zinc-600">{s.timezone.replace(/_/g, " ")}</TableCell>
               <TableCell className="num text-zinc-500">{formatTime(s.created_at)}</TableCell>
               <TableCell onClick={(e) => e.stopPropagation()}>
@@ -84,6 +90,7 @@ export default function Schools() {
                   <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${s.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => setEditing(s)}>Edit school</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setMinutesFor(s)}>Minutes</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => openAs(s)}>View as school</DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem destructive={s.status === "active"} onSelect={() => setConfirm(s)}>{s.status === "active" ? "Pause school" : "Resume school"}</DropdownMenuItem>
@@ -94,14 +101,15 @@ export default function Schools() {
             </TableRow>
           ))}
           {schools && !shown.length && (
-            <TableRow className="hover:bg-transparent"><TableCell colSpan={8} className="py-10 text-center text-zinc-500">
+            <TableRow className="hover:bg-transparent"><TableCell colSpan={9} className="py-10 text-center text-zinc-500">
               {schools.length ? "No school matches that search." : "No schools yet. Create the first one to give a driving school its own space."}
             </TableCell></TableRow>
           )}
-          {!schools && !error && <TableRow className="hover:bg-transparent"><TableCell colSpan={8} className="py-10 text-center text-zinc-500">Loading…</TableCell></TableRow>}
+          {!schools && !error && <TableRow className="hover:bg-transparent"><TableCell colSpan={9} className="py-10 text-center text-zinc-500">Loading…</TableCell></TableRow>}
         </TableBody>
       </Table>
 
+      <MinutesSheet school={minutesFor} onClose={() => setMinutesFor(null)} onChanged={load} />
       <SchoolSheet
         school={editing}
         onClose={() => setEditing(null)}

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { SchoolMinutes } from "@/components/Minutes";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -40,12 +41,14 @@ export default function Settings() {
           <TabsTrigger value="hours">Working hours</TabsTrigger>
           <TabsTrigger value="team">Team members</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          <TabsTrigger value="minutes">Minutes</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
         <TabsContent value="general"><General school={me.school} editable={editable} onSaved={reload} /></TabsContent>
         <TabsContent value="hours"><Hours school={me.school} editable={editable} onSaved={reload} /></TabsContent>
         <TabsContent value="team"><Team schoolId={me.schoolId} me={me} editable={editable} /></TabsContent>
         <TabsContent value="notifications"><NotificationSettings schoolId={me.schoolId} editable={editable} /></TabsContent>
+        <TabsContent value="minutes"><SchoolMinutes schoolId={me.schoolId} /></TabsContent>
         <TabsContent value="activity"><Activity schoolId={me.schoolId} /></TabsContent>
       </Tabs>
     </div>

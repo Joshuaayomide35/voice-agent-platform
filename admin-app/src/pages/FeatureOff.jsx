@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session";
 import { PAGE_NEEDS, featureLabel } from "@/lib/features";
 
-const TITLE = { "/phone-numbers": "Phone Numbers", "/campaigns": "Campaigns", "/crm-api": "CRM & API", "/api-docs": "API Docs" };
+const TITLE = { "/website-agent": "Website Agent", "/phone-numbers": "Phone Numbers", "/campaigns": "Campaigns", "/crm-api": "CRM & API", "/api-docs": "API Docs" };
 
 // Shown when someone opens a page whose switch is off for their school.
 export default function FeatureOff({ page }) {

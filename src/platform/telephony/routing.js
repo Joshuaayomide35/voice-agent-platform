@@ -12,6 +12,8 @@ async function routeInbound({ store, tel, to, now = new Date() }) {
   if (number.status !== "active") return { ok: false, reason: "number_disabled", number };
   const school = await store.school.get(number.school_id);
   if (!school || school.status !== "active") return { ok: false, reason: "school_paused", number };
+  // Prepaid minutes used up: new calls stop until the platform admin adds more.
+  if (school.minutes_enabled && Number(school.minutes_balance) <= 0) return { ok: false, reason: "no_minutes", number, school };
   // The phone switch only decides whether the school's own admins manage numbers. A number the
   // platform admin set up keeps answering; to stop calls, disable the number or pause the school.
   const agent = number.agent_id ? await store.agents.get(number.school_id, number.agent_id) : null;

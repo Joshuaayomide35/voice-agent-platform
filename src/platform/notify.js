@@ -119,11 +119,35 @@ function createNotifier({ pool, secrets, fetchImpl = globalThis.fetch, appUrl = 
     return res;
   }
 
+  // Prepaid minutes ran low or out (Milestone 2): the school's admins, its alert emails and the platform.
+  async function minutesLow(schoolId, balance, { empty = false } = {}) {
+    try {
+      const school = (await q("SELECT id, name, notifications FROM platform.schools WHERE id = $1", [schoolId])).rows[0];
+      if (!school) return null;
+      const admins = (await q("SELECT email FROM platform.users WHERE school_id = $1 AND role = 'school_admin' AND status = 'active'", [schoolId])).rows.map((r) => r.email);
+      const platformTo = String(process.env.PLATFORM_ALERT_EMAILS || "").split(",").map((s) => s.trim());
+      const to = [...new Set([...admins, ...settingsOf(school).emails, ...platformTo])].filter((e) => EMAIL.test(e));
+      const mins = Math.max(0, Math.floor(Number(balance)));
+      const subject = empty ? `No call minutes left: ${school.name}` : `Call minutes running low: ${school.name}`;
+      const body = [
+        empty ? `${school.name} has used all its prepaid minutes. New calls won't be answered until more minutes are added.` : `${school.name} has ${mins} prepaid minutes left.`,
+        "",
+        "Contact your DSS Voice platform admin to add more minutes.",
+        appUrl ? `Check the balance: ${appUrl.replace(/\/$/, "")}/app/settings` : null,
+      ].filter((x) => x !== null).join("\n");
+      if (!to.length) { await record(schoolId, null, empty ? "minutes_empty" : "minutes_low", [], subject, body, { status: "logged", provider: null, error: "no recipients set" }); return { status: "logged" }; }
+      let res;
+      try { res = await deliver(to, subject, body); } catch (e) { res = { status: "failed", provider: await provider(), error: String(e.message).slice(0, 200) }; }
+      await record(schoolId, null, empty ? "minutes_empty" : "minutes_low", to, subject, body, res);
+      return res;
+    } catch (e) { log.warn("minutes_alert_failed", { code: e.code || e.name }); return null; }
+  }
+
   async function recent(schoolId, limit = 20) {
     return (await q("SELECT id, call_id, kind, recipients, subject, body, status, provider, error, created_at FROM platform.notification_log WHERE school_id = $1 ORDER BY created_at DESC LIMIT $2", [schoolId, limit])).rows;
   }
 
-  return { callFlagged, sendTest, sendAccountEmail, recent, provider, settingsOf, EMAIL };
+  return { callFlagged, sendTest, sendAccountEmail, minutesLow, recent, provider, settingsOf, EMAIL };
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
