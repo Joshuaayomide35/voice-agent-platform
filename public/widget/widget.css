@@ -206,3 +206,12 @@ html.seethrough .top { background: rgba(var(--bg-rgb), calc(var(--alpha) + 0.08)
 .progress button { border: 0; background: var(--accent); color: #fff; border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 600; cursor: pointer; }
 .progress .ptrack { grid-column: 1 / -1; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .progress .pfill { height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .5s; }
+
+/* "Watch large" on video cards, and the full-size player in the chat window */
+.card .cap .vlarge { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 8px; padding: 3px 8px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.card .cap .vlarge:hover { border-color: var(--accent); color: var(--accent); }
+.card .cap .vlarge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card .cap .vlarge svg { width: 13px; height: 13px; color: currentColor; fill: none; stroke: currentColor; stroke-width: 2; }
+.card .cap > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer.vplay .vbox { width: 100%; aspect-ratio: 16 / 9; max-height: 100%; background: #000; border-radius: 10px; overflow: hidden; }
+.viewer.vplay .vbox iframe, .viewer.vplay .vbox video { width: 100%; height: 100%; border: 0; display: block; background: #000; }

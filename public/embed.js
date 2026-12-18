@@ -102,7 +102,9 @@
     ".lb img{display:block;max-width:min(1100px,96vw);max-height:calc(100vh - 90px);cursor:zoom-in}.lb.zoom img{max-width:none;max-height:none;width:auto;cursor:zoom-out}" +
     ".lb .cap{position:fixed;left:24px;right:80px;top:16px;color:#fff;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
     ".lb .x{position:fixed;top:12px;right:16px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;cursor:pointer}.lb .x:hover{background:rgba(255,255,255,.28)}" +
-    ".lb .hint{position:fixed;bottom:12px;left:0;right:0;text-align:center;color:#cbd5e1;font-size:12.5px}";
+    ".lb .hint{position:fixed;bottom:12px;left:0;right:0;text-align:center;color:#cbd5e1;font-size:12.5px}" +
+    ".lb .vbox{width:min(1200px,94vw,calc((100vh - 110px) * 16 / 9));aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.45)}" +
+    ".lb .vbox iframe,.lb .vbox video{width:100%;height:100%;border:0;display:block;background:#000}";
   var supportsSheets = false;
   try { if (root.adoptedStyleSheets !== undefined && typeof CSSStyleSheet === "function") { var sheet = new CSSStyleSheet(); sheet.replaceSync(CSS); root.adoptedStyleSheets = [sheet]; supportsSheets = true; } } catch (_) {}
   root.innerHTML =
@@ -815,6 +817,43 @@
     img.src = url;
   }
 
+  // ---------- video viewer: "Watch large" in the chat ----------
+  function showVideo(m, reply) {
+    var embed = String(m.embed || ""), url = String(m.url || "");
+    var isEmbed = /^https:\/\/(player\.vimeo\.com|www\.youtube-nocookie\.com)\//.test(embed);
+    var isFile = url.indexOf(AGENT + "/kb-media/") === 0;
+    if (!isEmbed && !isFile) return reply({ ok: false });
+    closeImage();
+    lb = document.createElement("div");
+    lb.className = "lb"; lb.setAttribute("role", "dialog"); lb.setAttribute("aria-label", String(m.title || "Video"));
+    var cap = document.createElement("div"); cap.className = "cap"; cap.textContent = String(m.title || "");
+    var x = document.createElement("button"); x.className = "x"; x.type = "button"; x.setAttribute("aria-label", "Close video"); x.textContent = "\u00d7";
+    var box = document.createElement("div"); box.className = "vbox";
+    var hint = document.createElement("div"); hint.className = "hint"; hint.textContent = "Esc or click outside to close";
+    var player;
+    if (isEmbed) {
+      player = document.createElement("iframe");
+      player.src = embed + (embed.indexOf("?") < 0 ? "?" : "&") + "autoplay=1";
+      player.title = String(m.title || "Video");
+      player.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media");
+      player.setAttribute("allowfullscreen", "");
+      player.referrerPolicy = "strict-origin-when-cross-origin";
+    } else {
+      player = document.createElement("video");
+      player.src = url; player.controls = true; player.autoplay = true; player.playsInline = true;
+    }
+    box.appendChild(player);
+    lb.appendChild(cap); lb.appendChild(box); lb.appendChild(x); lb.appendChild(hint);
+    box.addEventListener("click", function (ev) { ev.stopPropagation(); });
+    lb.addEventListener("click", closeImage);
+    x.addEventListener("click", closeImage);
+    document.addEventListener("keydown", lbKey, true);
+    root.appendChild(lb);
+    requestAnimationFrame(function () { if (lb) lb.classList.add("show"); });
+    try { x.focus(); } catch (_) {}
+    reply({ ok: true });
+  }
+
   // ---------- Persistent mode (NickyConfig.persistent: true) ----------
   // The CRM pages load inside a full-screen frame and Nicky stays outside it,
   // so menu clicks and Nicky's own page changes never reload her: the voice
@@ -977,6 +1016,7 @@
         }
         break;
       case "image": showImage(m, reply); break;
+      case "video": showVideo(m, reply); break;
       case "action": runAction(m, reply); break;
       case "point": pointAt(m, reply); break;
       case "fill": fillForm(m, reply); break;

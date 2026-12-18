@@ -42,6 +42,7 @@
   function svg(path) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.innerHTML = path; return s; }
   const ICON = {
     play: '<path d="M8 5v14l11-7z"/>',
+    expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
     doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
     img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
     ext: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
@@ -515,6 +516,35 @@
     ask("image", { url: c.url, title: c.title || "" }, 4500).then((r) => { if (!r || !r.ok) inChat(); }).catch(inChat);
   }
 
+  // Videos: "Watch large" opens them big on top of the CRM page, like screenshots.
+  // If the page can't show it (pop-out window, or the CRM blocks it), the chat window shows it full size.
+  function showVideo(c) {
+    const big = { title: c.title || "", embed: c.embed || "", url: c.file ? c.url : "" };
+    const inChat = () => {
+      const ov = el("div", "viewer vplay");
+      const box = el("div", "vbox");
+      if (big.url) { const v = document.createElement("video"); v.src = big.url; v.controls = true; v.autoplay = true; v.playsInline = true; box.appendChild(v); }
+      else { const f = document.createElement("iframe"); f.src = big.embed; f.title = big.title || "Video"; f.allow = "autoplay; fullscreen; picture-in-picture; encrypted-media"; f.allowFullscreen = true; f.referrerPolicy = "strict-origin-when-cross-origin"; box.appendChild(f); }
+      const x = el("button", "vx", "\u00d7"); x.type = "button"; x.setAttribute("aria-label", "Close video");
+      ov.append(box, x, el("div", "vh", "Esc or click outside to close"));
+      const closeV = () => { ov.remove(); document.removeEventListener("keydown", esc, true); };
+      const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeV(); } };
+      box.onclick = (e) => e.stopPropagation();
+      ov.onclick = closeV; x.onclick = closeV;
+      document.addEventListener("keydown", esc, true);
+      document.body.appendChild(ov);
+      try { x.focus(); } catch (_) {}
+    };
+    if (POPOUT) return inChat();
+    ask("video", big, 4500).then((r) => { if (!r || !r.ok) inChat(); }).catch(inChat);
+  }
+  function largeButton(onOpen) {
+    const b = el("button", "vlarge"); b.type = "button"; b.title = "Watch large"; b.setAttribute("aria-label", "Watch the video large");
+    b.append(svg(ICON.expand), el("span", "", "Watch large"));
+    b.onclick = onOpen;
+    return b;
+  }
+
   function showCards(cards) {
     clearActivity();
     const box = el("div", "cards");
@@ -528,6 +558,7 @@
         const v = document.createElement("video");
         v.src = c.url; v.controls = true; v.preload = "metadata"; v.playsInline = true; v.className = "own-video";
         v.onerror = () => card.remove();
+        cap.appendChild(largeButton(() => { try { v.pause(); } catch (_) {} showVideo({ ...c, file: true }); }));
         card.append(cap, v); box.appendChild(card);
       } else if (c.type === "video" && /^https:\/\/(player\.vimeo\.com|www\.youtube-nocookie\.com)\//.test(c.embed || "")) {
         const card = el("div", "card");
@@ -537,7 +568,9 @@
         f.src = c.embed; f.title = c.title || "Video"; f.loading = "lazy";
         f.allow = "autoplay; fullscreen; picture-in-picture; encrypted-media"; f.allowFullscreen = true;
         f.referrerPolicy = "strict-origin-when-cross-origin";
-        v.appendChild(f); card.append(cap, v); box.appendChild(card);
+        v.appendChild(f);
+        cap.appendChild(largeButton(() => { f.src = c.embed; showVideo({ ...c, file: false }); }));   // reloading the small one stops it
+        card.append(cap, v); box.appendChild(card);
       } else if (c.type === "image") {
         const card = el("div", "card");
         const img = document.createElement("img");
