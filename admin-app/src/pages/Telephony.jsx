@@ -10,7 +10,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 
 // Platform > Telephony: the platform's one Twilio account. Connect it here with the
 // Account SID and Auth Token (checked with Twilio, saved encrypted, used straight away),
-// or leave it to the server settings. The token is never shown again.
+// It's the only Twilio account the platform uses. The token is never shown again.
 export default function Telephony() {
   const [d, setD] = useState(null);
   const [test, setTest] = useState(null);
@@ -55,7 +55,7 @@ export default function Telephony() {
           <>
             <Row label="Account">{d.friendly_name ? <span>{d.friendly_name} <span className="num text-zinc-500">({d.account_sid})</span></span> : <span className="num">{d.account_sid}</span>}</Row>
             <Row label="Auth token"><span className="text-zinc-600">Set (hidden)</span></Row>
-            <Row label="Connected">{d.connected_here ? <>Here{d.connected_at ? `, ${formatTime(d.connected_at)}` : ""}{d.connected_by ? ` by ${d.connected_by}` : ""}</> : d.source}</Row>
+            <Row label="Connected">{d.connected_at ? formatTime(d.connected_at) : "Yes"}{d.connected_by ? `, by ${d.connected_by}` : ""}</Row>
           </>
         )}
         <Row label="Voice webhook"><span className="num break-all">{d ? d.voice_url || "Set TELEPHONY_PUBLIC_URL" : "…"}</span></Row>
@@ -100,20 +100,12 @@ export default function Telephony() {
         )}
         {test && test.ok && test.account.type === "Trial" && <p className="px-4 py-3 text-xs text-zinc-500">Trial accounts can hold one number and only call verified numbers. Upgrade in the Twilio console before buying numbers for schools.</p>}
       </section>
-      <p className="mt-3 max-w-3xl text-xs text-zinc-500">
-        {d && d.connected_here
-          ? d.server_settings ? "If you disconnect, the platform goes back to the Twilio account in the server settings." : "If you disconnect, schools can't buy numbers or take calls until another account is connected."
-          : "An account connected here is used instead of the one in the server settings."}
-      </p>
+      <p className="mt-3 max-w-3xl text-xs text-zinc-500">The platform uses one Twilio account for every school. Disconnecting stops phone calls and number buying until an account is connected again.</p>
 
       <AlertDialog open={confirmOff} onOpenChange={setConfirmOff}>
         <AlertDialogContent>
           <AlertDialogTitle>Disconnect this Twilio account?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {d && d.server_settings
-              ? "The platform will use the Twilio account from the server settings instead. Numbers bought on this account stop answering through the platform until it's connected again."
-              : "Phone calls and buying numbers stop for every school until a Twilio account is connected again. Your numbers stay in your Twilio account."}
-          </AlertDialogDescription>
+          <AlertDialogDescription>Phone calls and buying numbers stop for every school until a Twilio account is connected again. Your numbers stay in your Twilio account and work again when you reconnect it.</AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction destructive onClick={disconnect}>Disconnect</AlertDialogAction>

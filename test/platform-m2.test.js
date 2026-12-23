@@ -284,4 +284,8 @@ test("milestone 2: CRM call logs and prepaid minutes", { skip: !DB && "TEST_DATA
   assert.strictEqual((await asSuper("POST", `${TEL}/disconnect`)).status, 200);
   tel1 = (await asSuper("GET", TEL)).data;
   assert.strictEqual(tel1.connected_here, false);
+  assert.strictEqual(tel1.configured, false, "one account only: disconnected means not connected");
+  assert.strictEqual(svc.platform.telephony.carriers.get("twilio").configured("TWILIO"), false);
+  assert.strictEqual((await asSuper("POST", `${TEL}/connect`, { account_sid: TW_SID, auth_token: TW_TOKEN })).status, 200, "and it connects again");
+  assert.strictEqual(svc.platform.telephony.carriers.get("twilio").configured("TWILIO"), true);
 });

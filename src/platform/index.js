@@ -405,12 +405,10 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
       const tw = telephony && telephony.carriers ? telephony.carriers.get("twilio") : null;
       if (telephony && telephony.warm) await telephony.warm().catch(() => {});
       const saved = twilioAccount ? twilioAccount.info() : { saved: false };
-      const sidRaw = saved.saved ? saved.account_sid : process.env.TWILIO_ACCOUNT_SID || "";
+      const sidRaw = saved.saved ? saved.account_sid : "";
       const base = String(process.env.TELEPHONY_PUBLIC_URL || "").replace(/\/$/, "");
       const info = { configured: !!(tw && tw.configured("TWILIO")), account_sid: sidRaw ? sidRaw.slice(0, 4) + "••••••••" + sidRaw.slice(-4) : "",
-        source: saved.saved ? "Connected here" : process.env.AZURE_KEY_VAULT_URL ? "Key Vault or server settings" : "Server settings (.env / Render)",
-        connected_here: !!saved.saved, friendly_name: saved.friendly_name || "", connected_at: saved.connected_at || null, connected_by: saved.by || "",
-        server_settings: !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN), public_url: base,
+        connected_here: !!saved.saved, friendly_name: saved.friendly_name || "", connected_at: saved.connected_at || null, connected_by: saved.by || "", public_url: base,
         voice_url: base ? base + "/twilio/voice" : "", status_url: base ? base + "/twilio/status" : "" };
       if (!parts[2] && m === "GET") return send(res, 200, info);
       // Connect a Twilio account here: checked with Twilio, saved encrypted, used straight away.
@@ -421,12 +419,12 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
         return send(res, 200, { ok: true, account: a });
       }
       if (parts[2] === "disconnect" && m === "POST") {
-        await twilioAccount.disconnect();
+        await twilioAccount.disconnect(actor);
         await auditCtx(null, "telephony.disconnected", "telephony", null, null, {});
         return send(res, 200, { ok: true });
       }
       if (parts[2] === "test" && m === "POST") {
-        if (!info.configured) return send(res, 200, { ...info, ok: false, problems: ["Twilio isn't set up: add TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN to Key Vault or the server settings."] });
+        if (!info.configured) return send(res, 200, { ...info, ok: false, problems: ["No Twilio account is connected. Connect one on this page."] });
         try {
           const a = await tw.account("TWILIO");
           await auditCtx(null, "telephony.tested", "telephony", null, null, { ok: true, type: a.type });

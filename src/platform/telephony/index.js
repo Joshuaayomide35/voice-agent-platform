@@ -54,7 +54,11 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
   const tel = telephonyStore((t, p) => store.pool.query(t, p), store.pool);
   // Carrier credentials: environment / Key Vault, or a school's own (encrypted) account.
   // The account connected in Platform > Telephony comes first, then Key Vault / server settings.
-  carriers = carriers || createCarriers({ env: process.env, fetchImpl, lookup: (name) => (twilioAccount && twilioAccount.peek(name)) || (secrets ? secrets.peek(name) : "") || "" });
+  carriers = carriers || createCarriers({ env: process.env, fetchImpl, lookup: (name) => {
+    if (twilioAccount && /^TWILIO_(ACCOUNT_SID|AUTH_TOKEN)$/.test(name)) return twilioAccount.peek(name);   // the one platform account, "" when disconnected
+    const v = secrets ? secrets.peek(name) : "";
+    return v || undefined;
+  } });
   let twLoaded = false;
   const warm = async () => {
     if (twilioAccount && !twLoaded) { await twilioAccount.load().catch(() => {}); twLoaded = true; }

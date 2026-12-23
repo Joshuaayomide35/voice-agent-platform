@@ -1,20 +1,31 @@
 "use strict";
-// The platform's Twilio account, connected from Platform > Telephony (no restart, no Render edit).
-// One account for the whole platform. Saved in platform.platform_settings (key "twilio_account"),
-// the Auth Token encrypted with PLATFORM_ENCRYPTION_KEY. When nothing is saved, the server
-// settings (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN from Key Vault or Render) are used as before.
+// The platform's one Twilio account, connected and disconnected from Platform > Telephony.
+// Saved in platform.platform_settings (key "twilio_account"), the Auth Token encrypted with
+// PLATFORM_ENCRYPTION_KEY. This is the only account the platform uses.
+// Moving in: if nothing was ever saved and the server settings have TWILIO_ACCOUNT_SID /
+// TWILIO_AUTH_TOKEN, they are copied in once. After a Disconnect they are never used again.
 const KEY = "twilio_account";
 const API = "https://api.twilio.com/2010-04-01";
 const bad = (status, message) => Object.assign(new Error(message), { status, problems: [message] });
 
-function createTwilioAccount({ pool, secrets, fetchImpl = globalThis.fetch }) {
+function createTwilioAccount({ pool, secrets, fetchImpl = globalThis.fetch, env = process.env }) {
   const q = (sql, args) => pool.query(sql, args);
-  let cache = null;   // { sid, token, friendly_name, type, connected_at, by }
+  const fromEnv = () => (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN ? { sid: env.TWILIO_ACCOUNT_SID, token: env.TWILIO_AUTH_TOKEN, friendly_name: "", type: "", connected_at: null, by: "" } : null);
+  let cache = fromEnv();   // until the saved account is read: { sid, token, friendly_name, type, connected_at, by }
 
   async function load() {
     const r = await q("SELECT value, updated_at FROM platform.platform_settings WHERE key = $1", [KEY]);
     const v = r.rows[0] && r.rows[0].value;
-    if (!v || !v.account_sid || !v.auth_token_enc) { cache = null; return null; }
+    if (!r.rows[0]) {   // never set up here: move the server settings in, once
+      cache = fromEnv();
+      if (cache && secrets.canStore && secrets.canStore()) {
+        await q(`INSERT INTO platform.platform_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`,
+          [KEY, JSON.stringify({ account_sid: cache.sid, auth_token_enc: secrets.encrypt(cache.token), connected_at: new Date().toISOString(), by: "Moved from the server settings" })]);
+        cache.by = "Moved from the server settings";
+      }
+      return cache;
+    }
+    if (!v || !v.account_sid || !v.auth_token_enc) { cache = null; return null; }   // disconnected
     const token = secrets.decrypt(v.auth_token_enc);
     cache = token ? { sid: v.account_sid, token, friendly_name: v.friendly_name || "", type: v.type || "", connected_at: v.connected_at || r.rows[0].updated_at, by: v.by || "" } : null;
     return cache;
@@ -53,8 +64,11 @@ function createTwilioAccount({ pool, secrets, fetchImpl = globalThis.fetch }) {
     await load();
     return a;
   }
-  async function disconnect() {
-    await q("DELETE FROM platform.platform_settings WHERE key = $1", [KEY]);
+  // Kept as a "disconnected" row, so the server settings are never moved in again.
+  async function disconnect(user) {
+    await q(`INSERT INTO platform.platform_settings (key, value, updated_by) VALUES ($1, $2, $3)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    [KEY, JSON.stringify({ disconnected: true, at: new Date().toISOString() }), (user && user.id) || null]);
     cache = null;
   }
   const info = () => (cache ? { saved: true, account_sid: cache.sid, friendly_name: cache.friendly_name, type: cache.type, connected_at: cache.connected_at, by: cache.by } : { saved: false });

@@ -18,7 +18,8 @@ const SAY_VOICE = "Polly.Joanna-Neural";
 
 function createTwilio({ env = process.env, fetchImpl = globalThis.fetch, lookup } = {}) {
   // lookup(name): Key Vault / environment, or a school's own encrypted Twilio account (S_ names).
-  const read = (name) => (lookup ? lookup(name) : env[name]) || env[name] || "";
+  // lookup(name) returns undefined when it has no say (then the environment is used), or a value ("" = not set).
+  const read = (name) => { const v = lookup ? lookup(name) : undefined; return v !== undefined && v !== null ? String(v) : env[name] || ""; };
   function credentials(ref = "TWILIO") {
     const accountSid = read(ref + "_ACCOUNT_SID");
     const authToken = read(ref + "_AUTH_TOKEN");
@@ -41,7 +42,7 @@ function createTwilio({ env = process.env, fetchImpl = globalThis.fetch, lookup 
   // Plain-language Twilio errors for the admin app (trial limits, regulatory bundles...).
   function twilioMessage(status, j) {
     const code = Number(j && j.code), msg = String((j && j.message) || "");
-    if (status === 401 || code === 20003) return "Twilio rejected the Account SID / Auth Token. Check TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN.";
+    if (status === 401 || code === 20003) return "Twilio rejected the Account SID / Auth Token. Connect the account again in Platform > Telephony.";
     if (/trial/i.test(msg) || code === 21404 || code === 21452) return "This Twilio account is a trial account, which can only hold one phone number (and can only call verified numbers). Upgrade the Twilio account to buy more numbers.";
     if ([21631, 21649, 21615, 21612, 21650, 21651].includes(code) || /bundle|regulat|address/i.test(msg)) return "This country needs a regulatory bundle or address on the Twilio account before numbers can be bought. Add it in the Twilio console (Phone Numbers > Regulatory Compliance), then try again.";
     if (code === 21422 || /not available/i.test(msg)) return "That number was just taken. Search again and pick another one.";
