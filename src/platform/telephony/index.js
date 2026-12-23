@@ -50,11 +50,16 @@ function readRaw(req, max) {
   });
 }
 
-function createTelephony({ env, store, runtime, config, openUpstream, providers, voices, kbFallback, fetchImpl = globalThis.fetch, carriers, summarizeCall, rateTable, now = () => new Date(), crm, events, secrets, onFinalized }) {
+function createTelephony({ env, store, runtime, config, openUpstream, providers, voices, kbFallback, fetchImpl = globalThis.fetch, carriers, summarizeCall, rateTable, now = () => new Date(), crm, events, secrets, onFinalized, twilioAccount = null }) {
   const tel = telephonyStore((t, p) => store.pool.query(t, p), store.pool);
   // Carrier credentials: environment / Key Vault, or a school's own (encrypted) account.
-  carriers = carriers || createCarriers({ env: process.env, fetchImpl, lookup: secrets ? (name) => secrets.peek(name) : undefined });
-  const warm = () => (secrets ? secrets.load().catch(() => {}) : Promise.resolve());
+  // The account connected in Platform > Telephony comes first, then Key Vault / server settings.
+  carriers = carriers || createCarriers({ env: process.env, fetchImpl, lookup: (name) => (twilioAccount && twilioAccount.peek(name)) || (secrets ? secrets.peek(name) : "") || "" });
+  let twLoaded = false;
+  const warm = async () => {
+    if (twilioAccount && !twLoaded) { await twilioAccount.load().catch(() => {}); twLoaded = true; }
+    if (secrets) await secrets.load().catch(() => {});
+  };
   const summarize = summarizeCall !== undefined ? summarizeCall : createCallSummarizer({ env, fetchImpl });
   const secret = process.env.TELEPHONY_SECRET || crypto.randomBytes(32).toString("hex");
   if (!process.env.TELEPHONY_SECRET) log.info("telephony_secret_generated", { note: "set TELEPHONY_SECRET when running more than one server" });

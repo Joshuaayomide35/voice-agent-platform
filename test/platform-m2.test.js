@@ -28,6 +28,7 @@ test("milestone 2: CRM call logs and prepaid minutes", { skip: !DB && "TEST_DATA
   const tag = crypto.randomBytes(4).toString("hex");
   const store = createStore({ connectionString: DB });
   const mails = [];
+  const TW_SID = "AC" + "1".repeat(32), TW_TOKEN = "a".repeat(32);
   const crmPosts = [];
   const aiCalls = [];
   process.env.OPENAI_API_KEY = "sk-test-only";
@@ -36,6 +37,10 @@ test("milestone 2: CRM call logs and prepaid minutes", { skip: !DB && "TEST_DATA
   const fetchImpl = async (url, opts = {}) => {
     if (String(url).includes("api.resend.com")) { mails.push(JSON.parse(opts.body)); return new Response('{"id":"x"}', { status: 200 }); }
     if (String(url).startsWith("https://crm.example.com/")) { crmPosts.push({ url: String(url), headers: opts.headers, body: opts.body }); return new Response("ok", { status: crmStatus }); }
+    if (String(url).startsWith("https://api.twilio.com/2010-04-01/Accounts/AC")) {
+      const ok = (opts.headers || {}).Authorization === "Basic " + Buffer.from(TW_SID + ":" + TW_TOKEN).toString("base64");
+      return ok ? new Response(JSON.stringify({ friendly_name: "DSS Twilio", type: "Full", status: "active" }), { status: 200 }) : new Response(JSON.stringify({ code: 20003 }), { status: 401 });
+    }
     if (String(url) === "https://api.openai.com/v1/chat/completions") { aiCalls.push(JSON.parse(opts.body)); return new Response(JSON.stringify({ choices: [{ message: { content: "A lesson costs $50." } }] }), { status: 200 }); }
     if (String(url) === "https://api.openai.com/v1/realtime/client_secrets") { aiCalls.push(JSON.parse(opts.body)); return new Response(JSON.stringify({ value: "ek_test", expires_at: 1 }), { status: 200 }); }
     return new Response("{}", { status: 200 });
@@ -262,4 +267,21 @@ test("milestone 2: CRM call logs and prepaid minutes", { skip: !DB && "TEST_DATA
   assert.match(sys, /setup progress/); assert.match(sys, /Website Agent/);
   r = await asOwner("POST", `${SG}/voice`);
   assert.strictEqual(r.status, 200); assert.strictEqual(r.data.client_secret, "ek_test");
+  // ---------- Twilio account connected from Platform > Telephony ----------
+  const TEL = "/platform/api/admin/telephony";
+  assert.strictEqual((await asOwner("POST", `${TEL}/connect`, { account_sid: TW_SID, auth_token: TW_TOKEN })).status, 403, "schools can't change Twilio");
+  assert.strictEqual((await asSuper("POST", `${TEL}/connect`, { account_sid: "nope", auth_token: TW_TOKEN })).status, 400);
+  const wrong = await asSuper("POST", `${TEL}/connect`, { account_sid: TW_SID, auth_token: "b".repeat(32) });
+  assert.strictEqual(wrong.status, 400); assert.match(wrong.data.problems[0], /didn't accept/);
+  r = await asSuper("POST", `${TEL}/connect`, { account_sid: TW_SID, auth_token: TW_TOKEN });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.data)); assert.strictEqual(r.data.account.friendly_name, "DSS Twilio");
+  let tel1 = (await asSuper("GET", TEL)).data;
+  assert.strictEqual(tel1.connected_here, true); assert.strictEqual(tel1.configured, true);
+  assert.ok(!JSON.stringify(tel1).includes(TW_TOKEN), "the token is never sent back");
+  const savedRow = (await store.pool.query("SELECT value FROM platform.platform_settings WHERE key = 'twilio_account'")).rows[0].value;
+  assert.ok(!JSON.stringify(savedRow).includes(TW_TOKEN), "the token is stored encrypted");
+  assert.strictEqual(svc.platform.telephony.carriers.get("twilio").configured("TWILIO"), true, "calls and numbers use it straight away");
+  assert.strictEqual((await asSuper("POST", `${TEL}/disconnect`)).status, 200);
+  tel1 = (await asSuper("GET", TEL)).data;
+  assert.strictEqual(tel1.connected_here, false);
 });

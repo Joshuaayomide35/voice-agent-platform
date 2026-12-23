@@ -24,6 +24,7 @@ const { createMinutes } = require("./minutes");
 const { createAgentTemplates } = require("./agent-templates");
 const { createWebsite } = require("./website");
 const { createSetupGuide } = require("./setup-guide");
+const { createTwilioAccount } = require("./twilio-account");
 const { requireFeature } = require("./features");
 const { TYPES: AGENT_TYPES, CHAT_TYPES } = require("./agents");
 
@@ -299,7 +300,8 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     await crmLogs.queue(call);   // Milestone 2: the call log goes to the DSS CRM (never throws)
     if ((call.needs_attention || call.callback_requested) && !call.is_test) await notifier.callFlagged(call);
   };
-  const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now, crm, events: webhooks, secrets, onFinalized: afterCall }) : null;
+  const twilioAccount = store && secrets ? createTwilioAccount({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch }) : null;
+  const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now, crm, events: webhooks, secrets, onFinalized: afterCall, twilioAccount }) : null;
   // Milestone 2: the setup guide (onboarding agent for new schools).
   const setupGuide = store ? createSetupGuide({ store, pool: store.pool, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch }) : null;
   const guideUse = new Map();   // user id -> { n, until }: at most 40 questions per 10 minutes
@@ -402,12 +404,27 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
       if (!ctx.isSuper) return send(res, 403, { error: "forbidden" });
       const tw = telephony && telephony.carriers ? telephony.carriers.get("twilio") : null;
       if (telephony && telephony.warm) await telephony.warm().catch(() => {});
-      const sidRaw = process.env.TWILIO_ACCOUNT_SID || "";
+      const saved = twilioAccount ? twilioAccount.info() : { saved: false };
+      const sidRaw = saved.saved ? saved.account_sid : process.env.TWILIO_ACCOUNT_SID || "";
       const base = String(process.env.TELEPHONY_PUBLIC_URL || "").replace(/\/$/, "");
       const info = { configured: !!(tw && tw.configured("TWILIO")), account_sid: sidRaw ? sidRaw.slice(0, 4) + "••••••••" + sidRaw.slice(-4) : "",
-        source: process.env.AZURE_KEY_VAULT_URL ? "Key Vault or server settings" : "Server settings (.env / Render)", public_url: base,
+        source: saved.saved ? "Connected here" : process.env.AZURE_KEY_VAULT_URL ? "Key Vault or server settings" : "Server settings (.env / Render)",
+        connected_here: !!saved.saved, friendly_name: saved.friendly_name || "", connected_at: saved.connected_at || null, connected_by: saved.by || "",
+        server_settings: !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN), public_url: base,
         voice_url: base ? base + "/twilio/voice" : "", status_url: base ? base + "/twilio/status" : "" };
       if (!parts[2] && m === "GET") return send(res, 200, info);
+      // Connect a Twilio account here: checked with Twilio, saved encrypted, used straight away.
+      if (parts[2] === "connect" && m === "POST") {
+        const b = await readBody(req);
+        const a = await twilioAccount.connect(b, actor);
+        await auditCtx(null, "telephony.connected", "telephony", null, null, { account_sid: String(b.account_sid || "").trim().slice(0, 6) + "…", friendly_name: a.friendly_name, type: a.type });
+        return send(res, 200, { ok: true, account: a });
+      }
+      if (parts[2] === "disconnect" && m === "POST") {
+        await twilioAccount.disconnect();
+        await auditCtx(null, "telephony.disconnected", "telephony", null, null, {});
+        return send(res, 200, { ok: true });
+      }
       if (parts[2] === "test" && m === "POST") {
         if (!info.configured) return send(res, 200, { ...info, ok: false, problems: ["Twilio isn't set up: add TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN to Key Vault or the server settings."] });
         try {
