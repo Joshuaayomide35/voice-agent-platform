@@ -109,6 +109,9 @@ test("dialer auto-enroll and conductor", { skip: !DB && "TEST_DATABASE_URL not s
     assert.strictEqual(r.data.duplicate, true);
     r = await asOwner("POST", `/platform/api/schools/${sid}/campaigns/${camp.id}/enroll`, { phone: "12" });
     assert.strictEqual(r.status, 400);
+    // the dialer only takes people whose wait is over (Ann now; the callers in 10 minutes)
+    const claimed = await tel.campaigns.claim(sid, camp.id, 10);
+    assert.deepStrictEqual(claimed.map((x) => x.phone), ["+15550005555"]);
     r = await asStaff("POST", `/platform/api/schools/${sid}/campaigns/${camp.id}/enroll`, { phone: "+15550006666" });
     assert.strictEqual(r.status, 403);
   });

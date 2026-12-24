@@ -352,7 +352,7 @@ export function CampaignDetail() {
                 <TableCell><Status tone={CONTACT_TONE[x.status]}>{CONTACT_LABEL[x.status]}</Status></TableCell>
                 <TableCell className="num text-right">{x.attempts}<span className="text-zinc-400">/{c.max_attempts}</span></TableCell>
                 <TableCell className="text-zinc-700">{x.last_result ? OUTCOME_LABEL[x.last_result] || RESULT_LABEL[x.last_result] || x.last_result : <span className="text-zinc-400">—</span>}{call && <span className="num ml-1.5 text-xs text-zinc-400">{duration(call.duration_sec)}</span>}</TableCell>
-                <TableCell className="num text-zinc-500">{x.status === "retry" ? shortTime(x.next_attempt_at) : "—"}</TableCell>
+                <TableCell className="num text-zinc-500">{x.status === "retry" || (x.status === "pending" && new Date(x.next_attempt_at) > new Date()) ? shortTime(x.next_attempt_at) : "—"}</TableCell>
               </TableRow>
             );
           })}

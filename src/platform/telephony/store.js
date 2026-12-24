@@ -212,7 +212,7 @@ function telephonyStore(q, pool) {
     async claim(schoolId, campaignId, n, at = new Date()) {
       if (n <= 0) return [];
       const r = await q(`UPDATE platform.campaign_contacts SET status = 'calling', attempts = attempts + 1, locked_at = now(), updated_at = now()
-        WHERE id IN (SELECT id FROM platform.campaign_contacts WHERE school_id = $1 AND campaign_id = $2 AND status IN ('pending', 'retry') AND next_attempt_at <= $4
+        WHERE id IN (SELECT id FROM platform.campaign_contacts WHERE school_id = $1 AND campaign_id = $2 AND ((status = 'pending' AND next_attempt_at <= greatest($4::timestamptz, now())) OR (status = 'retry' AND next_attempt_at <= $4))
                      ORDER BY next_attempt_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
         RETURNING *`, [must(schoolId), campaignId, n, new Date(at).toISOString()]);
       return r.rows;
