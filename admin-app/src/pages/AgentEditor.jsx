@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, History, Play, Square, Cpu, AudioLines, Languages, Gauge, Clock, Wrench, Copy, Check, PhoneForwarded, Plus, Trash2, BookOpen, FileText, Workflow } from "lucide-react";
+import { ArrowLeft, History, Play, Square, Cpu, AudioLines, Languages, Gauge, Clock, Wrench, Copy, Check, PhoneForwarded, Plus, Trash2, BookOpen, FileText, Workflow, Sparkles } from "lucide-react";
 import { get, patch, post, formatTime, fetchApi } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { TYPE_LABEL, LANGUAGES, TOOL_INFO, cap } from "@/lib/agents";
@@ -18,6 +18,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { Status, Tag } from "@/components/ui/status";
 import TestAgent from "@/components/TestAgent";
+import ConductorPanel from "@/components/ConductorPanel";
 import AgentControlBar from "@/components/AgentControlBar";
 import FlowEditor from "@/components/FlowEditor";
 import { AgentKnowledge } from "@/components/KnowledgePicker";
@@ -41,6 +42,7 @@ export default function AgentEditor() {
   const [busy, setBusy] = useState(false);
   const [rollback, setRollback] = useState(null);
   const [testing, setTesting] = useState(false);
+  const [conducting, setConducting] = useState(false);
   const [flash, setFlash] = useState("");
   const [peers, setPeers] = useState([]);
   const [kbDocs, setKbDocs] = useState(null);   // guides this agent can attach
@@ -70,6 +72,16 @@ export default function AgentEditor() {
       const r = await patch(P, body);
       apply(r, r.changed ? `Saved as v${r.agent.version}` : "No changes");
     } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  // Conductor changed something: load the new version, keeping anything typed here meanwhile.
+  async function reload() {
+    try {
+      const r = await get(P);
+      setDraft((d) => ({ ...pick(r.agent), ...Object.fromEntries(FIELDS.filter((k) => JSON.stringify(d[k]) !== JSON.stringify(saved[k])).map((k) => [k, d[k]])) }));
+      setSaved(r.agent); setVersions(r.versions);
+      if (r.agent.version !== saved.version) { setFlash(`Conductor saved v${r.agent.version}`); setTimeout(() => setFlash(""), 2500); }
+      get(`${P}/knowledge`).then((k) => setKbDocs(k.docs)).catch(() => {});
+    } catch (e) { setError(e); }
   }
   async function doRollback(v) {
     setRollback(null); setBusy(true); setError(null);
@@ -166,16 +178,16 @@ export default function AgentEditor() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* top bar */}
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-zinc-200 px-4">
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2 sm:gap-3">
         <Link to="/agents" className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900" aria-label="Back to agents"><ArrowLeft className="h-4 w-4" /></Link>
         <input
           aria-label="Agent name"
           className="min-w-0 max-w-xs flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-base font-semibold hover:border-zinc-200 focus:border-zinc-300 focus:outline-none disabled:hover:border-transparent"
           value={draft.name} maxLength={80} disabled={ro} onChange={(e) => set("name", e.target.value)}
         />
-        <Tag>{TYPE_LABEL[saved.type]}</Tag><Tag tone={saved.mode === "flow" ? "violet" : "blue"}>{saved.mode === "flow" ? <><Workflow className="h-3 w-3" />Flow</> : <><FileText className="h-3 w-3" />Single prompt</>}</Tag>
+        <span className="hidden items-center gap-3 xl:flex"><Tag>{TYPE_LABEL[saved.type]}</Tag><Tag tone={saved.mode === "flow" ? "violet" : "blue"}>{saved.mode === "flow" ? <><Workflow className="h-3 w-3" />Flow</> : <><FileText className="h-3 w-3" />Single prompt</>}</Tag></span>
         {saved.status === "active" ? <Status tone="green">Active</Status> : <Status tone="amber">Paused</Status>}
-        <div className="flex-1" />
+        <div className="hidden flex-1 sm:block" />
         {flash && <span className="text-sm text-zinc-500">{flash}</span>}
         {dirty && !flash && <span className="text-sm text-zinc-500">{changed.length} unsaved {changed.length === 1 ? "change" : "changes"}</span>}
         <DropdownMenu>
@@ -198,7 +210,12 @@ export default function AgentEditor() {
         {saved.type === "student_assistant" && <Button asChild variant="outline" size="sm"><a href="/student-portal" target="_blank" rel="noopener">Open student portal</a></Button>}
         {editable && <Button variant="outline" size="sm" onClick={() => setTesting(true)}><Play />Test agent</Button>}
         {editable && <Button size="sm" onClick={save} disabled={!dirty || busy}>{busy ? "Saving…" : "Save"}</Button>}
+        {editable && (
+          <Button variant="outline" size="icon" onClick={() => setConducting((o) => !o)} aria-pressed={conducting} aria-label="Conductor" title="Ask Conductor to fix this agent" className={conducting ? "bg-zinc-100 text-brand-600" : ""}><Sparkles /></Button>
+        )}
       </div>
+      <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
       <MetaRow agent={saved} details={<AgentDetails schoolId={me.schoolId} agentId={id} version={saved.version} />}>
         {voiceBar}
       </MetaRow>
@@ -240,6 +257,9 @@ export default function AgentEditor() {
         </aside>
       </div>
       </>)}
+      </div>
+      {editable && <ConductorPanel key={id} open={conducting} onClose={() => setConducting(false)} agent={saved} dirty={dirty} onSave={save} saving={busy} onChanged={reload} />}
+      </div>
 
       <AlertDialog open={!!rollback} onOpenChange={(o) => !o && setRollback(null)}>
         {rollback && (

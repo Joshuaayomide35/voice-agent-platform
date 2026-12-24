@@ -190,6 +190,59 @@ test("dialer auto-enroll and conductor", { skip: !DB && "TEST_DATABASE_URL not s
     assert.strictEqual((await asOwner("DELETE", `/platform/api/conductor/chats/${chat.id}`)).status, 200);
   });
 
+  await t.test("conductor: opened from an agent, edits its prompt without losing the rest", async () => {
+    const long = "# Role\nYou answer the phone.\n\n# Rules\nBe formal.\n\n" + "Keep this line exactly.\n".repeat(1200);   // ~29k characters
+    await asOwner("PATCH", `/platform/api/schools/${sid}/agents/${agent.id}`, { instructions: long, tools: { book: true, lookup: true } });
+    const foreign = (await asSuper("POST", `/platform/api/schools/${other.id}/agents`, { name: "Not yours", template: "blank" })).data.agent;
+    assert.strictEqual((await asOwner("POST", "/platform/api/conductor/chats", { agent_id: foreign.id })).status, 404, "not another school's agent");
+    const cid = (await asOwner("POST", "/platform/api/conductor/chats", { agent_id: agent.id })).data.chat.id;
+    const say = (text) => asOwner("POST", `/platform/api/conductor/chats/${cid}/messages`, { text });
+
+    script.push((b) => {
+      assert.ok(b.messages[0].content.includes(agent.id), "it knows which agent is open");
+      return { role: "assistant", content: "", tool_calls: [tc("e1", "get_agent", { agent_id: agent.id })] };
+    });
+    script.push((b) => {
+      assert.ok(!b.messages.find((m) => m.tool_call_id === "e1").content.includes("(cut)"), "the whole prompt is read");
+      return { role: "assistant", content: "", tool_calls: [tc("e2", "update_agent", { agent_id: agent.id, instructions: "# Role\nShort." })] };
+    });
+    script.push((b) => {
+      assert.ok(b.messages.find((m) => m.tool_call_id === "e2").content.includes("edit_agent_prompt"), "a long prompt can't be replaced whole");
+      return { role: "assistant", content: "", tool_calls: [tc("e3", "edit_agent_prompt", { agent_id: agent.id, edits: [{ find: "Keep this line exactly.", replace: "x" }] })] };
+    });
+    script.push((b) => {
+      assert.ok(b.messages.find((m) => m.tool_call_id === "e3").content.includes("1200 times"), "an unclear edit is refused");
+      return { role: "assistant", content: "", tool_calls: [tc("e4", "edit_agent_prompt", { agent_id: agent.id, edits: [{ find: "Be formal.", replace: "Be warm and brief. $& $1" }] })] };
+    });
+    let r = await say("make it friendlier");
+    assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+    assert.strictEqual(r.data.chat.pending.length, 1);
+    assert.deepStrictEqual(r.data.chat.pending[0].details.map((d) => d.label), ["Change", "To"]);
+    assert.ok(!r.data.chat.items.some((i) => i.write), "mistakes it corrected itself aren't shown");
+    r = await asOwner("POST", `/platform/api/conductor/chats/${cid}/decide`, { approve: true });
+    assert.strictEqual((await store.agents.get(sid, agent.id)).instructions, long.replace("Be formal.", () => "Be warm and brief. $& $1"));
+
+    // one tool permission changes; the others stay
+    script.push(() => ({ role: "assistant", content: "", tool_calls: [tc("e5", "update_agent", { agent_id: agent.id, tools: { book: false } })] }));
+    r = await say("stop it booking");
+    assert.strictEqual(r.data.chat.pending[0].details[0].value, "book off");
+    await asOwner("POST", `/platform/api/conductor/chats/${cid}/decide`, { approve: true });
+    const tools = (await store.agents.get(sid, agent.id)).tools;
+    assert.strictEqual(tools.book, false); assert.strictEqual(tools.lookup, true);
+
+    // a cut-off answer is retried, and a model failure doesn't leave the message half in the chat
+    script.push(() => ({ role: "assistant", content: "", tool_calls: [{ id: "e6", type: "function", function: { name: "update_agent", arguments: '{"agent_id":"' } }] }));
+    script.push((b) => { JSON.parse(b.messages.find((m) => (m.tool_calls || []).some((c) => c.id === "e6")).tool_calls[0].function.arguments); return { role: "assistant", content: "Smaller then." }; });
+    assert.strictEqual((await say("rewrite it")).status, 200);
+    script.push(() => { throw new Error("model down"); });
+    assert.strictEqual((await say("hello?")).status, 502);
+    const items = (await asOwner("GET", `/platform/api/conductor/chats/${cid}`)).data.chat.items;
+    assert.ok(!items.some((i) => i.text === "hello?"));
+
+    // a long chat never starts in the middle of a tool step
+    for (let i = 0; i < 24; i++) { script.push(() => ({ role: "assistant", content: "", tool_calls: [tc(`l${i}a`, "list_agents", {}), tc(`l${i}b`, "list_templates", {})] })); script.push((b) => { assert.notStrictEqual(b.messages[1].role, "tool"); return { role: "assistant", content: "ok" }; }); assert.strictEqual((await say("again " + i)).status, 200); }
+  });
+
   await t.test("conductor: platform admin works across schools and can create a dialer campaign", async () => {
     const r0 = await asSuper("POST", "/platform/api/conductor/chats", {});
     assert.strictEqual(r0.data.chat.school_id, null);

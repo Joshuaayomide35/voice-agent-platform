@@ -401,7 +401,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
       if (!cid && m === "POST") {
         const b = await readBody(req);
         if (b.school_id) access(ctx, b.school_id, "write");
-        return send(res, 201, { chat: await conductor.start(ctx, b.school_id) });
+        return send(res, 201, { chat: await conductor.start(ctx, b.school_id, b.agent_id) });
       }
       if (!cid || !isUuid(cid)) return send(res, 404, { error: "not_found" });
       if (parts.length === 3 && m === "GET") return send(res, 200, { chat: await conductor.get(ctx, cid) });

@@ -626,4 +626,6 @@ CREATE TABLE IF NOT EXISTS platform.conductor_chats (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- The agent the user had open when they started the chat from the agent editor.
+ALTER TABLE platform.conductor_chats ADD COLUMN IF NOT EXISTS agent_id uuid REFERENCES platform.agents(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS conductor_chats_user_idx ON platform.conductor_chats (user_id, updated_at DESC);
