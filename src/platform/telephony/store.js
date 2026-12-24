@@ -15,7 +15,7 @@ const J = (v) => JSON.stringify(v == null ? {} : v);
 
 const NUMBER_COLS = "n.id, n.school_id, n.e164, n.label, n.carrier, n.carrier_sid, n.credential_ref, n.audio_path, n.agent_id, n.status, n.source, n.forward_from, n.caller_id_e164, n.caller_id_status, n.sip_uri, n.created_at, n.updated_at";
 const CALL_COLS = "c.id, c.school_id, c.agent_id, c.agent_name, c.phone_number_id, c.campaign_id, c.contact_id, c.channel, c.direction, c.from_number, c.to_number, c.carrier, c.carrier_call_sid, c.provider, c.status, c.end_reason, c.outcome, c.summary, c.mood, c.mood_reason, c.needs_attention, c.callback_requested, c.after_hours, c.is_test, c.answered_at, c.ended_at, c.duration_sec, c.cost_cents::float AS cost_cents, c.cost_detail, c.caller_name, c.handled_at, c.handled_by, c.extracted, c.openai_cost_usd::float AS openai_cost_usd, c.input_tokens, c.output_tokens, c.cached_tokens, c.avg_latency_ms, c.usage_detail, c.created_at";
-const CAMPAIGN_COLS = "id, school_id, name, agent_id, phone_number_id, status, schedule, quiet_hours, max_attempts, retry_minutes, retry_on, voicemail_action, max_concurrent, created_at, updated_at";
+const CAMPAIGN_COLS = "id, school_id, name, kind, enroll, agent_id, phone_number_id, status, schedule, quiet_hours, max_attempts, retry_minutes, retry_on, voicemail_action, max_concurrent, created_at, updated_at";
 
 function telephonyStore(q, pool) {
   const numbers = {
@@ -156,28 +156,29 @@ function telephonyStore(q, pool) {
     },
     async create(schoolId, c, user) {
       const id = crypto.randomUUID();
-      await q(`INSERT INTO platform.campaigns (id, school_id, name, agent_id, phone_number_id, status, schedule, quiet_hours, max_attempts, retry_minutes, retry_on, voicemail_action, max_concurrent, created_by)
-        VALUES ($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,$10,$11,$12,$13)`,
+      await q(`INSERT INTO platform.campaigns (id, school_id, name, agent_id, phone_number_id, status, schedule, quiet_hours, max_attempts, retry_minutes, retry_on, voicemail_action, max_concurrent, created_by, kind, enroll)
+        VALUES ($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [id, must(schoolId), c.name, c.agent_id || null, c.phone_number_id || null, J(c.schedule), J(c.quiet_hours), c.max_attempts || 3, c.retry_minutes || 60,
-        JSON.stringify(c.retry_on || ["no_answer", "busy", "failed", "voicemail"]), c.voicemail_action || "hangup", c.max_concurrent || 2, user ? user.id : null]);
+        JSON.stringify(c.retry_on || ["no_answer", "busy", "failed", "voicemail"]), c.voicemail_action || "hangup", c.max_concurrent || 2, user ? user.id : null, c.kind === "auto" ? "auto" : "standard", J(c.enroll)]);
       return campaigns.get(schoolId, id);
     },
     async update(schoolId, id, patch) {
-      const keys = ["name", "agent_id", "phone_number_id", "status", "schedule", "quiet_hours", "max_attempts", "retry_minutes", "retry_on", "voicemail_action", "max_concurrent"].filter((k) => patch[k] !== undefined);
+      const keys = ["name", "agent_id", "phone_number_id", "status", "schedule", "quiet_hours", "max_attempts", "retry_minutes", "retry_on", "voicemail_action", "max_concurrent", "enroll"].filter((k) => patch[k] !== undefined);
       if (!keys.length) return campaigns.get(schoolId, id);
-      const vals = keys.map((k) => (["schedule", "quiet_hours", "retry_on"].includes(k) ? JSON.stringify(patch[k]) : patch[k]));
+      const vals = keys.map((k) => (["schedule", "quiet_hours", "retry_on", "enroll"].includes(k) ? JSON.stringify(patch[k]) : patch[k]));
       await q(`UPDATE platform.campaigns SET ${keys.map((k, i) => `${k} = $${i + 3}`).join(", ")}, updated_at = now() WHERE school_id = $1 AND id = $2`, [must(schoolId), id, ...vals]);
       return campaigns.get(schoolId, id);
     },
     async remove(schoolId, id) { return (await q("DELETE FROM platform.campaigns WHERE school_id = $1 AND id = $2", [must(schoolId), id])).rowCount; },
     // contacts: [{ phone, name, variables }] -> { added, skipped }
+    // contacts: [{ phone, name, variables, at? }]: at = when to call (default now)
     async addContacts(schoolId, campaignId, contacts) {
       let added = 0;
       for (let i = 0; i < contacts.length; i += 500) {
         const chunk = contacts.slice(i, i + 500);
         const vals = [], rows = [];
-        chunk.forEach((c, j) => { const b = j * 6; rows.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6})`); vals.push(crypto.randomUUID(), campaignId, must(schoolId), c.phone, c.name || "", J(c.variables)); });
-        const r = await q(`INSERT INTO platform.campaign_contacts (id, campaign_id, school_id, phone, name, variables) VALUES ${rows.join(",")} ON CONFLICT (campaign_id, phone) DO NOTHING`, vals);
+        chunk.forEach((c, j) => { const b = j * 7; rows.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7})`); vals.push(crypto.randomUUID(), campaignId, must(schoolId), c.phone, c.name || "", J(c.variables), c.at ? new Date(c.at).toISOString() : new Date().toISOString()); });
+        const r = await q(`INSERT INTO platform.campaign_contacts (id, campaign_id, school_id, phone, name, variables, next_attempt_at) VALUES ${rows.join(",")} ON CONFLICT (campaign_id, phone) DO NOTHING`, vals);
         added += r.rowCount;
       }
       return { added, skipped: contacts.length - added };
@@ -211,7 +212,7 @@ function telephonyStore(q, pool) {
     async claim(schoolId, campaignId, n, at = new Date()) {
       if (n <= 0) return [];
       const r = await q(`UPDATE platform.campaign_contacts SET status = 'calling', attempts = attempts + 1, locked_at = now(), updated_at = now()
-        WHERE id IN (SELECT id FROM platform.campaign_contacts WHERE school_id = $1 AND campaign_id = $2 AND (status = 'pending' OR (status = 'retry' AND next_attempt_at <= $4))
+        WHERE id IN (SELECT id FROM platform.campaign_contacts WHERE school_id = $1 AND campaign_id = $2 AND status IN ('pending', 'retry') AND next_attempt_at <= $4
                      ORDER BY next_attempt_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
         RETURNING *`, [must(schoolId), campaignId, n, new Date(at).toISOString()]);
       return r.rows;
@@ -227,7 +228,7 @@ function telephonyStore(q, pool) {
       return r.rowCount;
     },
     async finishIfDone(schoolId, campaignId) {
-      const r = await q(`UPDATE platform.campaigns SET status = 'completed', updated_at = now() WHERE school_id = $1 AND id = $2 AND status = 'active'
+      const r = await q(`UPDATE platform.campaigns SET status = 'completed', updated_at = now() WHERE school_id = $1 AND id = $2 AND status = 'active' AND kind = 'standard'
         AND NOT EXISTS (SELECT 1 FROM platform.campaign_contacts WHERE school_id = $1 AND campaign_id = $2 AND status IN ('pending','retry','calling'))
         AND EXISTS (SELECT 1 FROM platform.campaign_contacts WHERE school_id = $1 AND campaign_id = $2)`, [must(schoolId), campaignId]);
       return r.rowCount > 0;

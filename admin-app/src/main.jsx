@@ -28,6 +28,7 @@ import FeatureOff from "@/pages/FeatureOff";
 import CrmLogs from "@/pages/CrmLogs";
 import AgentTemplates from "@/pages/AgentTemplates";
 import WebsiteAgent from "@/pages/WebsiteAgent";
+import Conductor from "@/pages/Conductor";
 import { pageOn } from "@/lib/features";
 
 function Home() {
@@ -72,6 +73,8 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="crm-api/:tab" element={<SchoolOnly page="/crm-api"><Integrations /></SchoolOnly>} />
             <Route path="website-agent" element={<SchoolOnly page="/website-agent"><WebsiteAgent /></SchoolOnly>} />
             <Route path="api-docs" element={<SchoolOnly page="/api-docs"><ApiReference /></SchoolOnly>} />
+            <Route path="conductor" element={<Conductor />} />
+            <Route path="conductor/:chatId" element={<Conductor />} />
             <Route path="live" element={<LiveNow />} />
             <Route path="analytics" element={<Analytics />} />
             <Route path="analytics/:tab" element={<Analytics />} />

@@ -24,6 +24,7 @@ const { createMinutes } = require("./minutes");
 const { createAgentTemplates } = require("./agent-templates");
 const { createWebsite } = require("./website");
 const { createSetupGuide } = require("./setup-guide");
+const { createConductor } = require("./conductor");
 const { createTwilioAccount } = require("./twilio-account");
 const { requireFeature } = require("./features");
 const { TYPES: AGENT_TYPES, CHAT_TYPES } = require("./agents");
@@ -298,12 +299,16 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     await usage.rollupCall(call.school_id, call.created_at);
     await minutes.charge(call);   // Milestone 2: prepaid minutes (never throws)
     await crmLogs.queue(call);   // Milestone 2: the call log goes to the DSS CRM (never throws)
+    if (telephony) await telephony.autoEnroll(call);   // Dialer: auto-enroll campaigns (never throws)
     if ((call.needs_attention || call.callback_requested) && !call.is_test) await notifier.callFlagged(call);
   };
   const twilioAccount = store && secrets ? createTwilioAccount({ pool: store.pool, secrets, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch }) : null;
   const telephony = store ? createTelephony({ env, store, runtime, config, openUpstream, voices: telephonyDeps.voices || voices, providers: telephonyDeps.providers, kbFallback: telephonyDeps.kb, fetchImpl: telephonyDeps.fetchImpl, carriers: telephonyDeps.carriers, summarizeCall: telephonyDeps.summarizeCall, now: telephonyDeps.now, crm, events: webhooks, secrets, onFinalized: afterCall, twilioAccount }) : null;
   // Milestone 2: the setup guide (onboarding agent for new schools).
   const setupGuide = store ? createSetupGuide({ store, pool: store.pool, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch }) : null;
+  // Conductor: the AI assistant that works the platform as the signed-in user (through this same API).
+  const conductor = store ? createConductor({ store, pool: store.pool, env, fetchImpl: telephonyDeps.fetchImpl || globalThis.fetch, handler: (q, s) => handleAll(q, s) }) : null;
+  const conductorUse = new Map();   // user id -> { n, until }: at most 60 turns per 10 minutes
   const guideUse = new Map();   // user id -> { n, until }: at most 40 questions per 10 minutes
   // Milestone 2: the website agent (public widget routes under /w/).
   const website = store ? createWebsite({ store, pool: store.pool, runtime, webCalls, getTel: () => (telephony ? telephony.tel : null), getFinalize: () => (telephony ? telephony.finalize : null),
@@ -387,6 +392,31 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     if (!ctx) return send(res, 401, { error: "unauthorized", problems: ["Please sign in."] });
     const actor = who(ctx);
     const auditCtx = (schoolId, action, targetType, targetId, before, after) => store.audit({ schoolId, user: actor, action, targetType, targetId, before, after, ip: ip(req) });
+
+    // ---- Conductor (/platform/api/conductor/chats...) ----
+    if (parts[0] === "conductor" && parts[1] === "chats") {
+      if (ctx.role === "school_staff") throw Object.assign(new Error("forbidden"), { status: 403, problems: ["Conductor is for admins. Your role is view only."] });
+      const cid = parts[2];
+      if (!cid && m === "GET") return send(res, 200, { chats: await conductor.list(ctx) });
+      if (!cid && m === "POST") {
+        const b = await readBody(req);
+        if (b.school_id) access(ctx, b.school_id, "write");
+        return send(res, 201, { chat: await conductor.start(ctx, b.school_id) });
+      }
+      if (!cid || !isUuid(cid)) return send(res, 404, { error: "not_found" });
+      if (parts.length === 3 && m === "GET") return send(res, 200, { chat: await conductor.get(ctx, cid) });
+      if (parts.length === 3 && m === "DELETE") return (await conductor.remove(ctx, cid)) ? send(res, 200, { ok: true }) : send(res, 404, { error: "not_found" });
+      if (parts.length === 4 && m === "POST" && (parts[3] === "messages" || parts[3] === "decide")) {
+        const u = conductorUse.get(actor.id);
+        const cur = u && u.until > Date.now() ? u : { n: 0, until: Date.now() + 10 * 60000 };
+        if (++cur.n > 60) throw bad(429, "That's a lot of requests in a short time. Try again in a few minutes.");
+        conductorUse.set(actor.id, cur);
+        const b = await readBody(req);
+        if (parts[3] === "messages") return send(res, 200, { chat: await conductor.say(req, ctx, cid, b.text) });
+        return send(res, 200, { chat: await conductor.decide(req, ctx, cid, b.approve === true) });
+      }
+      return send(res, 404, { error: "not_found" });
+    }
 
     // ---- shared helpers for the agent editor ----
     if (parts[0] === "voices" && m === "GET") return agentsApi.voiceList(req, res);
@@ -748,7 +778,7 @@ function createPlatform({ env, verifySso, store, publicDir, mailer, testTokens, 
     }
     return handle(req, res);
   }
-  return { handle: handleAll, enabled, store, runtime, webCalls, agentsApi, telephony, webhooks, crm, secrets, integrations, usage, notifier, reports, crmLogs, minutes, website, agentTemplates, setupGuide,
+  return { handle: handleAll, conductor, enabled, store, runtime, webCalls, agentsApi, telephony, webhooks, crm, secrets, integrations, usage, notifier, reports, crmLogs, minutes, website, agentTemplates, setupGuide,
     // The Nicky web chats (Live Now) and their end (kept as "web" calls).
     attachWebSessions: (fn) => { webSessions = fn; },
     webChatEnded: async (sess, reason) => {

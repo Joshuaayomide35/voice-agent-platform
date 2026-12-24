@@ -604,3 +604,26 @@ CREATE TABLE IF NOT EXISTS platform.website_widgets (
   position        text        NOT NULL DEFAULT 'right' CHECK (position IN ('left', 'right')),
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
+
+-- Dialer (auto-enroll campaigns). standard = a list you upload; auto = contacts are added by
+-- themselves: from calls that match the rules, or sent in through the API (e.g. new leads from the CRM).
+-- enroll: { rules: { callback_requested, after_hours, needs_attention, missed, all_callers }, delay_minutes }
+ALTER TABLE platform.campaigns ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'standard';
+ALTER TABLE platform.campaigns ADD COLUMN IF NOT EXISTS enroll jsonb NOT NULL DEFAULT '{}'::jsonb;
+DO $$ BEGIN
+  ALTER TABLE platform.campaigns ADD CONSTRAINT campaigns_kind_chk CHECK (kind IN ('standard', 'auto'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Conductor: the AI assistant that works the platform for a user. One row per chat.
+-- school_id is the school the chat works on (NULL only for a platform admin who hasn't picked one).
+CREATE TABLE IF NOT EXISTS platform.conductor_chats (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES platform.users(id) ON DELETE CASCADE,
+  school_id uuid REFERENCES platform.schools(id) ON DELETE CASCADE,
+  title text NOT NULL DEFAULT '',
+  messages jsonb NOT NULL DEFAULT '[]'::jsonb,
+  pending jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS conductor_chats_user_idx ON platform.conductor_chats (user_id, updated_at DESC);

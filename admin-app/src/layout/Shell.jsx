@@ -2,7 +2,7 @@ import { NavLink, Link, Outlet, useNavigate, useMatch } from "react-router-dom";
 import BrandMark from "@/components/BrandMark";
 import {
   Bot, BookOpen, Phone, Megaphone, History, Radio, LineChart, Plug, Settings as SettingsIcon,
-  Building2, ScrollText, Users, LayoutGrid, LogOut, EyeOff, ChevronsUpDown, Library, Inbox, PhoneCall, Send, LayoutTemplate, Globe } from "lucide-react";
+  Building2, ScrollText, Users, LayoutGrid, LogOut, EyeOff, ChevronsUpDown, Library, Inbox, PhoneCall, Send, LayoutTemplate, Globe, Sparkles } from "lucide-react";
 import { useSession, ROLE_LABEL } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -10,16 +10,16 @@ import { cn } from "@/lib/utils";
 import { pageOn, pageHiddenFromSchool } from "@/lib/features";
 
 const SCHOOL_NAV = [
-  { group: null, items: [{ to: "/dashboard", label: "Home", icon: LayoutGrid }] },
+  { group: null, items: [{ to: "/dashboard", label: "Home", icon: LayoutGrid }, { to: "/conductor", label: "Conductor", icon: Sparkles, writers: true }] },
   { group: "Build", items: [{ to: "/agents", label: "Agents", icon: Bot }, { to: "/knowledge", label: "Knowledge Base", icon: BookOpen }] },
-  { group: "Deploy", items: [{ to: "/phone-numbers", label: "Phone Numbers", icon: Phone }, { to: "/campaigns", label: "Campaigns", icon: Megaphone }, { to: "/website-agent", label: "Website Agent", icon: Globe }] },
+  { group: "Deploy", items: [{ to: "/phone-numbers", label: "Phone Numbers", icon: Phone }, { to: "/campaigns", label: "Dialer", icon: Megaphone }, { to: "/website-agent", label: "Website Agent", icon: Globe }] },
   { group: "Data", items: [{ to: "/calls", label: "Calls", icon: History }] },
   { group: "Monitor", items: [{ to: "/live", label: "Live Now", icon: Radio }, { to: "/analytics", label: "Analytics", icon: LineChart }] },
   { group: "System", items: [{ to: "/crm-api", label: "CRM & API", icon: Plug }, { to: "/settings", label: "Settings", icon: SettingsIcon }] },
 ];
 // Platform admins outside a school: reports across every school.
 const PLATFORM_MONITOR = { group: "Monitor", items: [{ to: "/live", label: "Live Now", icon: Radio }, { to: "/analytics", label: "Analytics", icon: LineChart }, { to: "/follow-ups", label: "Follow-ups", icon: Inbox }] };
-const PLATFORM_NAV = { group: "Platform", items: [{ to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/platform-telephony", label: "Telephony", icon: PhoneCall }, { to: "/crm-call-logs", label: "CRM Call Logs", icon: Send }, { to: "/agent-templates", label: "Agent Templates", icon: LayoutTemplate }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
+const PLATFORM_NAV = { group: "Platform", items: [{ to: "/conductor", label: "Conductor", icon: Sparkles, noSchool: true }, { to: "/schools", label: "Schools", icon: Building2 }, { to: "/platform-knowledge", label: "Platform Library", icon: Library }, { to: "/platform-telephony", label: "Telephony", icon: PhoneCall }, { to: "/crm-call-logs", label: "CRM Call Logs", icon: Send }, { to: "/agent-templates", label: "Agent Templates", icon: LayoutTemplate }, { to: "/audit", label: "Audit Log", icon: ScrollText }, { to: "/platform-team", label: "Platform Team", icon: Users }] };
 
 function NavItem({ to, label, icon: Icon, hidden }) {
   return (
@@ -39,9 +39,10 @@ export default function Shell() {
   const { me, logout, exitView } = useSession();
   const nav = useNavigate();
   const isSuper = me.role === "super_admin";
-  const schoolNav = SCHOOL_NAV.map((g) => ({ ...g, items: g.items.filter((it) => pageOn(me, it.to)).map((it) => ({ ...it, hidden: isSuper && pageHiddenFromSchool(me, it.to) })) })).filter((g) => g.items.length);
-  const groups = [...(me.schoolId ? schoolNav : []), ...(isSuper && !me.schoolId ? [PLATFORM_MONITOR] : []), ...(isSuper ? [PLATFORM_NAV] : [])];
-  const fullBleed = useMatch("/agents/:id"); // the agent editor uses the whole area
+  const schoolNav = SCHOOL_NAV.map((g) => ({ ...g, items: g.items.filter((it) => pageOn(me, it.to) && (!it.writers || me.role !== "school_staff")).map((it) => ({ ...it, hidden: isSuper && pageHiddenFromSchool(me, it.to) })) })).filter((g) => g.items.length);
+  const groups = [...(me.schoolId ? schoolNav : []), ...(isSuper && !me.schoolId ? [PLATFORM_MONITOR] : []), ...(isSuper ? [{ ...PLATFORM_NAV, items: PLATFORM_NAV.items.filter((it) => !it.noSchool || !me.schoolId) }] : [])];
+  const editor = useMatch("/agents/:id"); const conductorPage = useMatch("/conductor/*");
+  const fullBleed = editor || conductorPage; // the agent editor and Conductor use the whole area
 
   return (
     <div className="flex h-full flex-col">

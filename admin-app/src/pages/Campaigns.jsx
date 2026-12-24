@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
-import { Plus, Megaphone, Upload, Play, Pause, ArrowLeft, MoreHorizontal } from "lucide-react";
+import { Plus, Megaphone, Upload, Play, Pause, ArrowLeft, MoreHorizontal, Repeat } from "lucide-react";
 import { get, post, patch, del, upload, formatTime } from "@/lib/api";
 import { useSession, canWrite } from "@/lib/session";
 import { CAMPAIGN_LABEL, CAMPAIGN_TONE, CONTACT_LABEL, CONTACT_TONE, RESULT_LABEL, WINDOW_LABEL, WEEKDAYS, OUTCOME_LABEL, duration, shortTime } from "@/lib/phone";
@@ -46,8 +46,8 @@ export default function Campaigns() {
 
   return (
     <div>
-      <PageHeader title="Campaigns" description={list ? `${list.length} ${list.length === 1 ? "campaign" : "campaigns"}` : " "}>
-        {editable && <Button onClick={() => setCreating(true)}><Plus />Create campaign</Button>}
+      <PageHeader title="Dialer" description={list && list.length ? `${list.length} ${list.length === 1 ? "campaign" : "campaigns"}. Agents call people for you: from a list, or automatically when someone matches your rules.` : "Agents call people for you: from a list, or automatically when someone matches your rules."}>
+        {editable && list && list.length > 0 && <Button onClick={() => setCreating("pick")}><Plus />Create campaign</Button>}
       </PageHeader>
       {data && !data.campaignsOn && <Notice>Outbound calls are turned off for this school, so its admins can't see this page. Only platform admins can set up and run campaigns here.</Notice>}
       <div className="mb-3"><Problems error={error} /></div>
@@ -65,6 +65,7 @@ export default function Campaigns() {
                 <span className="flex items-center gap-2.5">
                   <span className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50"><Megaphone className="h-3.5 w-3.5 text-zinc-500" /></span>
                   <span className="font-medium">{c.name}</span>
+                  {c.kind === "auto" && <Tag>Auto-enroll</Tag>}
                 </span>
               </TableCell>
               <TableCell className="text-zinc-700">{c.agent_name || <span className="text-zinc-400">—</span>}</TableCell>
@@ -89,11 +90,25 @@ export default function Campaigns() {
               </TableCell>
             </TableRow>
           ))}
-          {list && !list.length && <TableRow className="hover:bg-transparent"><TableCell colSpan={9} className="py-10 text-center text-zinc-500">No campaigns yet. Create one, upload a contact list, and start it.</TableCell></TableRow>}
+          {list && !list.length && (
+            <TableRow className="hover:bg-transparent"><TableCell colSpan={9} className="p-0">
+              <div className="px-6 py-10 text-center">
+                <div className="text-base font-semibold text-zinc-900">Create your first campaign</div>
+                <p className="mt-1 text-sm text-zinc-500">Pick how this campaign should run.</p>
+                {editable ? <KindPicker onPick={(k) => setCreating(k)} /> : <p className="mt-3 text-sm text-zinc-500">An admin can create campaigns here.</p>}
+              </div>
+            </TableCell></TableRow>
+          )}
           {!list && !error && <TableRow className="hover:bg-transparent"><TableCell colSpan={9} className="py-10 text-center text-zinc-500">Loading…</TableCell></TableRow>}
         </TableBody>
       </Table>
-      <CampaignSheet open={creating} onClose={() => setCreating(false)} P={P} onSaved={(c) => { setCreating(false); nav(`/campaigns/${c.id}`); }} />
+      <Sheet open={creating === "pick"} onOpenChange={(o) => !o && setCreating(false)}>
+        <SheetContent className="sm:max-w-[520px]">
+          <SheetHeader><SheetTitle>Create campaign</SheetTitle><SheetDescription>Pick how this campaign should run.</SheetDescription></SheetHeader>
+          <SheetBody><KindPicker onPick={(k) => setCreating(k)} column /></SheetBody>
+        </SheetContent>
+      </Sheet>
+      <CampaignSheet open={creating === "standard" || creating === "auto"} kind={creating === "auto" ? "auto" : "standard"} onClose={() => setCreating(false)} P={P} onSaved={(c) => { setCreating(false); nav(`/campaigns/${c.id}`); }} />
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         {deleting && (
           <AlertDialogContent>
@@ -111,16 +126,19 @@ export default function Campaigns() {
 }
 
 const DEFAULT = { name: "", agent_id: "", phone_number_id: "", days: ["mon", "tue", "wed", "thu", "fri"], window_start: "09:00", window_end: "18:00", start_date: "", end_date: "",
-  quiet: true, quiet_start: "20:00", quiet_end: "09:00", max_attempts: 3, retry_minutes: 60, retry_on: ["no_answer", "busy", "failed", "voicemail"], voicemail_action: "hangup", max_concurrent: 2 };
+  quiet: true, quiet_start: "20:00", quiet_end: "09:00", max_attempts: 3, retry_minutes: 60, retry_on: ["no_answer", "busy", "failed", "voicemail"], voicemail_action: "hangup", max_concurrent: 2,
+  rules: { callback_requested: true, after_hours: false, needs_attention: false, missed: false, all_callers: false }, delay_minutes: 5 };
 
 function toForm(c) {
   if (!c) return { ...DEFAULT };
   const s = c.schedule || {}, q = c.quiet_hours || {};
   return { name: c.name, agent_id: c.agent_id || "", phone_number_id: c.phone_number_id || "", days: s.days || [], window_start: s.window_start || "", window_end: s.window_end || "", start_date: s.start_date || "", end_date: s.end_date || "",
-    quiet: !!q.start, quiet_start: q.start || "20:00", quiet_end: q.end || "09:00", max_attempts: c.max_attempts, retry_minutes: c.retry_minutes, retry_on: c.retry_on || [], voicemail_action: c.voicemail_action, max_concurrent: c.max_concurrent };
+    quiet: !!q.start, quiet_start: q.start || "20:00", quiet_end: q.end || "09:00", max_attempts: c.max_attempts, retry_minutes: c.retry_minutes, retry_on: c.retry_on || [], voicemail_action: c.voicemail_action, max_concurrent: c.max_concurrent,
+    rules: { ...DEFAULT.rules, ...((c.enroll && c.enroll.rules) || {}) }, delay_minutes: c.enroll && c.enroll.delay_minutes != null ? c.enroll.delay_minutes : 5 };
 }
 
-function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
+function CampaignSheet({ open, onClose, P, onSaved, campaign, kind = "standard" }) {
+  const auto = campaign ? campaign.kind === "auto" : kind === "auto";
   const [f, setF] = useState(DEFAULT);
   const [agents, setAgents] = useState([]);
   const [numbers, setNumbers] = useState([]);
@@ -145,6 +163,8 @@ function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
       schedule: { days: f.days, ...(f.window_start && f.window_end ? { window_start: f.window_start, window_end: f.window_end } : {}), ...(f.start_date ? { start_date: f.start_date } : {}), ...(f.end_date ? { end_date: f.end_date } : {}) },
       quiet_hours: f.quiet ? { start: f.quiet_start, end: f.quiet_end } : {},
       max_attempts: Number(f.max_attempts), retry_minutes: Number(f.retry_minutes), retry_on: f.retry_on, voicemail_action: f.voicemail_action, max_concurrent: Number(f.max_concurrent),
+      ...(auto ? { enroll: { rules: f.rules, delay_minutes: Number(f.delay_minutes) } } : {}),
+      ...(!campaign ? { kind: auto ? "auto" : "standard" } : {}),
     };
     try {
       const r = campaign ? await patch(`${P}/campaigns/${campaign.id}`, body) : await post(`${P}/campaigns`, body);
@@ -158,8 +178,8 @@ function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
       <SheetContent className="sm:max-w-[520px]">
         <form onSubmit={save} className="flex h-full flex-col">
           <SheetHeader>
-            <SheetTitle>{campaign ? "Campaign settings" : "Create campaign"}</SheetTitle>
-            <SheetDescription>The agent calls each contact in the list, only inside the calling hours, and tries again when nobody answers.</SheetDescription>
+            <SheetTitle>{campaign ? "Campaign settings" : auto ? "Create auto-enroll campaign" : "Create standard campaign"}</SheetTitle>
+            <SheetDescription>{auto ? "People are added by themselves when a call matches your rules, or when your CRM sends them in. The agent calls them inside the calling hours." : "The agent calls each contact in the list, only inside the calling hours, and tries again when nobody answers."}</SheetDescription>
           </SheetHeader>
           <SheetBody className="space-y-5">
             <div className="space-y-1.5"><Label htmlFor="c-name">Name</Label><Input id="c-name" maxLength={120} placeholder="Road test reminders" value={f.name} onChange={(e) => set("name", e.target.value)} /></div>
@@ -175,7 +195,26 @@ function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
                   <SelectContent>{numbers.map((n) => <SelectItem key={n.id} value={n.id}><span className="num">{n.e164}</span></SelectItem>)}</SelectContent></Select>
               </div>
             </div>
-            {!campaign && (
+            {auto && (
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-medium">Add someone when</legend>
+                <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
+                  {ENROLL_RULES.map(([k, l, h]) => (
+                    <label key={k} className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
+                      <input type="checkbox" className="mt-0.5 accent-brand-600" checked={!!f.rules[k]} onChange={(e) => set("rules", { ...f.rules, [k]: e.target.checked })} />
+                      <span><span className="block text-sm text-zinc-900">{l}</span><span className="block text-xs text-zinc-500">{h}</span></span>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="c-delay" className="shrink-0">Wait before calling</Label>
+                  <Input id="c-delay" type="number" min={0} max={10080} className="num w-24" value={f.delay_minutes} onChange={(e) => set("delay_minutes", e.target.value)} />
+                  <span className="text-sm text-zinc-500">minutes</span>
+                </div>
+                <p className="text-xs text-zinc-500">Each phone number is added once per campaign. Your CRM can also add people through the API (POST /v1/campaigns/:id/contacts).</p>
+              </fieldset>
+            )}
+            {!campaign && !auto && (
               <div className="space-y-1.5">
                 <Label htmlFor="c-file">Contact list</Label>
                 <Input id="c-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files[0] || null)} />
@@ -227,7 +266,7 @@ function CampaignSheet({ open, onClose, P, onSaved, campaign }) {
           </SheetBody>
           <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || !f.name.trim()}>{busy ? "Saving…" : campaign ? "Save" : "Create campaign"}</Button>
+            <Button type="submit" disabled={busy || !f.name.trim() || (auto && !Object.values(f.rules).some(Boolean))}>{busy ? "Saving…" : campaign ? "Save" : "Create campaign"}</Button>
           </SheetFooter>
         </form>
       </SheetContent>
@@ -246,6 +285,7 @@ export function CampaignDetail() {
   const [editing, setEditing] = useState(false);
   const [openCall, setOpenCall] = useState(null);
   const [note, setNote] = useState(null);
+  const [adding, setAdding] = useState(false);
   const fileRef = useRef(null);
   const load = () => get(`${P}/campaigns/${id}${filter !== "all" ? "?status=" + filter : ""}`).then(setD).catch(setError);
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [id, filter]); // eslint-disable-line
@@ -263,16 +303,17 @@ export function CampaignDetail() {
 
   return (
     <div>
-      <Link to="/campaigns" className="mb-3 inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-900"><ArrowLeft className="h-4 w-4" />Campaigns</Link>
+      <Link to="/campaigns" className="mb-3 inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-900"><ArrowLeft className="h-4 w-4" />Dialer</Link>
       <PageHeader title={c.name} description={<span className="flex items-center gap-3"><Status tone={CAMPAIGN_TONE[c.status]}>{CAMPAIGN_LABEL[c.status]}</Status>
         {c.status === "active" && <span className="text-zinc-500">{d.window.ok ? "Calling now" : "Waiting: " + (WINDOW_LABEL[d.window.reason] || d.window.reason)}</span>}</span>}>
         {editable && <>
           <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => addFile(e.target.files[0])} />
+          <Button variant="outline" onClick={() => setAdding(true)}><Plus />Add a contact</Button>
           <Button variant="outline" onClick={() => fileRef.current && fileRef.current.click()}><Upload />Upload contacts</Button>
           <Button variant="outline" onClick={() => setEditing(true)}>Settings</Button>
           {c.status !== "completed" && (c.status === "active"
             ? <Button onClick={() => act(() => patch(`${P}/campaigns/${id}`, { status: "paused" }))}><Pause />Pause</Button>
-            : <Button onClick={() => act(() => patch(`${P}/campaigns/${id}`, { status: "active" }))} disabled={!total}><Play />Start</Button>)}
+            : <Button onClick={() => act(() => patch(`${P}/campaigns/${id}`, { status: "active" }))} disabled={!total && c.kind !== "auto"}><Play />Start</Button>)}
         </>}
       </PageHeader>
       <div className="mb-3 space-y-2"><Problems error={error} />{note && <p className="rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">{note}</p>}</div>
@@ -285,7 +326,9 @@ export function CampaignDetail() {
         <div><dt className="text-xs text-zinc-500">Calling days and hours</dt><dd className="mt-0.5">{(s.days && s.days.length ? s.days.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(", ") : "Every day")}{s.window_start ? <span className="num">, {s.window_start}–{s.window_end}</span> : ""}</dd></div>
         <div><dt className="text-xs text-zinc-500">Quiet hours</dt><dd className="num mt-0.5">{q.start ? `${q.start}–${q.end}` : "None"}</dd></div>
         <div><dt className="text-xs text-zinc-500">Retries</dt><dd className="mt-0.5"><span className="num">{c.max_attempts}</span> attempts, <span className="num">{c.retry_minutes}</span> min apart</dd></div>
-        <div><dt className="text-xs text-zinc-500">Failed</dt><dd className="num mt-0.5">{k.failed}</dd></div>
+        <div><dt className="text-xs text-zinc-500">{c.kind === "auto" ? "Adds people when" : "Failed"}</dt><dd className="mt-0.5">{c.kind === "auto"
+          ? (ENROLL_RULES.filter(([key]) => c.enroll && c.enroll.rules && c.enroll.rules[key]).map(([, l]) => l.toLowerCase()).join(", ") || "only through the API") + (c.enroll && c.enroll.delay_minutes ? `, after ${c.enroll.delay_minutes} min` : "")
+          : <span className="num">{k.failed}</span>}</dd></div>
       </dl>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-medium">Contacts</h2>
@@ -317,7 +360,62 @@ export function CampaignDetail() {
         </TableBody>
       </Table>
       <CampaignSheet open={editing} campaign={c} onClose={() => setEditing(false)} P={P} onSaved={() => { setEditing(false); load(); }} />
+      <AddContactSheet open={adding} P={P} id={id} onClose={() => setAdding(false)} onAdded={(m) => { setAdding(false); setNote(m); load(); }} />
       <CallSheet call={openCall} P={P} editable={editable} onClose={() => setOpenCall(null)} onChanged={load} />
     </div>
+  );
+}
+
+const ENROLL_RULES = [
+  ["callback_requested", "A caller asks for a callback", "The agent marked the call as wanting a call back."],
+  ["missed", "A call is missed or very short", "Under 15 seconds, no answer or failed. Good for calling back missed leads."],
+  ["after_hours", "Someone calls after hours", "Calls outside the school's opening hours."],
+  ["needs_attention", "A call needs attention", "Calls the agent flagged for a person to follow up."],
+  ["all_callers", "Anyone calls", "Every inbound caller, for example a thank-you or follow-up call."],
+];
+
+function KindPicker({ onPick, column = false }) {
+  const Card = ({ kind, icon: Icon, title, text }) => (
+    <button type="button" onClick={() => onPick(kind)} className="flex w-full flex-col items-start rounded-md border border-zinc-200 bg-white p-4 text-left hover:border-zinc-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
+      <span className="mb-3 flex h-8 w-8 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50"><Icon className="h-4 w-4 text-zinc-600" /></span>
+      <span className="text-sm font-medium text-zinc-900">{title}</span>
+      <span className="mt-1 text-xs text-zinc-500">{text}</span>
+    </button>
+  );
+  return (
+    <div className={"mx-auto mt-5 grid max-w-xl gap-3 " + (column ? "grid-cols-1" : "sm:grid-cols-2")}>
+      <Card kind="standard" icon={Upload} title="Standard campaign" text="Upload a CSV or Excel list. The agent calls everyone on it." />
+      <Card kind="auto" icon={Repeat} title="Auto-enroll campaign" text="People are added by themselves when a call matches your rules, or when your CRM sends them." />
+    </div>
+  );
+}
+
+function AddContactSheet({ open, onClose, P, id, onAdded }) {
+  const [f, setF] = useState({ phone: "", name: "", delay: "0" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => { if (open) { setF({ phone: "", name: "", delay: "0" }); setError(null); } }, [open]);
+  async function save(e) {
+    e.preventDefault(); setBusy(true); setError(null);
+    try {
+      const r = await post(`${P}/campaigns/${id}/enroll`, { phone: f.phone, name: f.name, delay_minutes: Number(f.delay) });
+      onAdded(r.added ? `${f.name || f.phone} added.` : `${f.phone} is already in this campaign.`);
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+  return (
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="sm:max-w-md">
+        <form onSubmit={save} className="flex h-full flex-col">
+          <SheetHeader><SheetTitle>Add a contact</SheetTitle><SheetDescription>The agent calls them inside the campaign's calling hours.</SheetDescription></SheetHeader>
+          <SheetBody className="space-y-4">
+            <div className="space-y-1.5"><Label htmlFor="ac-phone">Phone</Label><Input id="ac-phone" className="num" required value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+1 555 123 4567" /></div>
+            <div className="space-y-1.5"><Label htmlFor="ac-name">Name <span className="font-normal text-zinc-500">(optional)</span></Label><Input id="ac-name" maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label htmlFor="ac-delay">Call after (minutes)</Label><Input id="ac-delay" type="number" min={0} max={10080} className="num w-28" value={f.delay} onChange={(e) => setF({ ...f, delay: e.target.value })} /></div>
+            <Problems error={error} />
+          </SheetBody>
+          <SheetFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.phone.trim()}>{busy ? "Adding…" : "Add contact"}</Button></SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
   );
 }

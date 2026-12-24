@@ -21,7 +21,7 @@ const { routeInbound, afterHoursLine } = require("./routing");
 const { PhoneCall } = require("./phone-call");
 const { finalizeCall, createCallSummarizer, rates } = require("./finalize");
 const { campaignWindow } = require("./hours");
-const { readContacts } = require("./contacts-import");
+const { readContacts, toE164 } = require("./contacts-import");
 
 const E164 = /^\+[1-9]\d{6,14}$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -439,7 +439,41 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     if (has("retry_on")) o.retry_on = (Array.isArray(b.retry_on) ? b.retry_on : []).filter((x) => RESULTS.includes(x));
     if (has("voicemail_action")) { if (!["hangup", "leave_message"].includes(b.voicemail_action)) throw bad(400, "Pick what to do on voicemail."); o.voicemail_action = b.voicemail_action; }
     if (has("max_concurrent")) { o.max_concurrent = Math.round(Number(b.max_concurrent)); if (!(o.max_concurrent >= 1 && o.max_concurrent <= 20)) throw bad(400, "Calls at the same time must be 1 to 20."); }
+    if (!partial) o.kind = b.kind === "auto" ? "auto" : "standard";   // the type is set when the campaign is made
+    if (has("enroll")) o.enroll = enrollInput(b.enroll);
     return o;
+  }
+  // Auto-enroll rules: which finished calls add the caller to the campaign, and how long to wait first.
+  const ENROLL_RULES = ["callback_requested", "after_hours", "needs_attention", "missed", "all_callers"];
+  function enrollInput(e) {
+    const src = e && typeof e === "object" ? e : {};
+    const rules = {};
+    for (const k of ENROLL_RULES) rules[k] = !!(src.rules && src.rules[k]);
+    const delay = Math.round(Number(src.delay_minutes == null ? 5 : src.delay_minutes));
+    if (!(delay >= 0 && delay <= 10080)) throw bad(400, "Wait before calling must be 0 minutes to 7 days.");
+    return { rules, delay_minutes: delay };
+  }
+  // After every finished inbound call: add the caller to the school's active auto-enroll campaigns
+  // whose rules match. Each number is added once per campaign. Never throws.
+  async function autoEnroll(call) {
+    try {
+      if (!call || call.is_test || call.direction !== "inbound" || !/^\+[1-9]\d{6,14}$/.test(call.from_number || "")) return 0;
+      const list = (await tel.campaigns.active()).filter((c) => c.school_id === call.school_id && c.kind === "auto");
+      let n = 0;
+      for (const c of list) {
+        const r = (c.enroll && c.enroll.rules) || {};
+        const missed = (call.duration_sec || 0) < 15 || ["no_answer", "failed", "busy"].includes(call.status);
+        const why = r.all_callers ? "called the school" : r.callback_requested && call.callback_requested ? "asked for a callback"
+          : r.after_hours && call.after_hours ? "called after hours" : r.needs_attention && call.needs_attention ? "call needs attention"
+          : r.missed && missed ? "missed or very short call" : null;
+        if (!why) continue;
+        const at = new Date(now().getTime() + Number((c.enroll && c.enroll.delay_minutes) || 0) * 60000);
+        const a = await tel.campaigns.addContacts(call.school_id, c.id, [{ phone: call.from_number, name: call.caller_name || "", at,
+          variables: { reason: why, from_call: call.id, ...(call.summary ? { last_call_summary: String(call.summary).slice(0, 300) } : {}) } }]);
+        n += a.added;
+      }
+      return n;
+    } catch (e) { log.warn("auto_enroll_failed", { code: e.code || e.name }); return 0; }
   }
   async function checkRefs(sid, o) {
     if (o.agent_id) { const a = await store.agents.get(sid, o.agent_id); if (!a) throw bad(400, "That agent is not in this school."); if (["in_app_assistant", "student_assistant"].includes(a.type)) throw bad(400, "Chat assistants can't take phone calls."); }
@@ -661,6 +695,17 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
       return send(res, 200, { campaign: row });
     }
     if (!more && m === "DELETE") { await tel.campaigns.remove(sid, id); await audit("campaign.deleted", "campaign", id, { name: camp.name }, null); return send(res, 200, { ok: true }); }
+    // Add one contact (the Conductor, or "Add a contact" in the app). JSON: { phone, name, variables, delay_minutes }
+    if (more === "enroll" && m === "POST") {
+      const b = await readBody(req);
+      const phone = toE164(b.phone, "1");
+      if (!phone) throw bad(400, "Enter a phone number with the country code, like +1 555 123 4567.");
+      const vars = b.variables && typeof b.variables === "object" && !Array.isArray(b.variables) ? Object.fromEntries(Object.entries(b.variables).slice(0, 20).map(([k, v]) => [str(k, 40), str(v, 300)])) : {};
+      const delay = Math.max(0, Math.min(10080, Math.round(Number(b.delay_minutes) || 0)));
+      const a = await tel.campaigns.addContacts(sid, id, [{ phone, name: str(b.name, 120), variables: vars, at: new Date(now().getTime() + delay * 60000) }]);
+      await audit("campaign.contact_added", "campaign", id, null, { added: a.added });
+      return send(res, 200, { added: a.added, duplicate: a.added === 0 });
+    }
     if (more === "contacts" && m === "POST") {
       const buf = await readRaw(req, 10 * 1024 * 1024);
       const r = readContacts(buf, u.searchParams.get("filename") || "", { defaultCountry: /^\d{1,3}$/.test(u.searchParams.get("country") || "") ? u.searchParams.get("country") : "1" });
@@ -671,7 +716,7 @@ function createTelephony({ env, store, runtime, config, openUpstream, providers,
     return send(res, 405, { error: "method_not_allowed" });
   }
 
-  return { tel, publicCall, warm, campaignInput, checkRefs, handle, handleUpgrade, school, tick, startWorker, stopWorker, placeCall, finalize, settleContact, afterDial, startCall, sign, live, carriers };
+  return { tel, publicCall, warm, campaignInput, checkRefs, autoEnroll, handle, handleUpgrade, school, tick, startWorker, stopWorker, placeCall, finalize, settleContact, afterDial, startCall, sign, live, carriers };
 }
 
 module.exports = { createTelephony, rates };

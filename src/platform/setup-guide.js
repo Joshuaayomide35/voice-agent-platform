@@ -12,7 +12,7 @@ const bad = (status, message, extra = {}) => Object.assign(new Error(message), {
 // How DSS Voice works, in the words the app uses. Keep in step with the app's pages.
 const GUIDE = `# DSS Voice: how it works
 DSS Voice gives a driving school AI agents that answer phone calls and chat with students and parents.
-Menu: Home, Agents, Knowledge Base, Phone Numbers, Campaigns, Website Agent, Calls, Live Now, Analytics, CRM & API, Settings.
+Menu: Home, Conductor, Agents, Knowledge Base, Phone Numbers, Dialer, Website Agent, Calls, Live Now, Analytics, CRM & API, Settings.
 Some pages only show if the platform admin (DSS) turned that feature on for the school.
 
 ## Opening hours and school details: Settings
@@ -36,6 +36,14 @@ Some pages only show if the platform admin (DSS) turned that feature on for the 
 ## Phone Numbers
 - If the school manages its own numbers: Phone Numbers > Get a number to search and buy a US number, or connect a number the school already has. Then pick the agent that answers it.
 - If not, the platform admin buys and attaches the number; the school sees it on the agent's page under Phone & transfers.
+
+## Dialer (outbound calls)
+- Dialer > Create campaign. Standard campaign: upload a CSV or Excel list and the agent calls everyone on it.
+- Auto-enroll campaign: people are added by themselves when a call matches your rules (asked for a callback, missed or very short call, after hours, needs attention, or anyone who called), or when your CRM sends them, and the agent calls them after the wait you set.
+- Pick the agent and the number to call from, set calling hours and retries, then Start.
+
+## Conductor
+- Conductor (top of the menu) is an assistant that does the work for you: "build me an agent for...", "why did this call go wrong?", "set up callbacks". It asks you to Confirm before it changes anything.
 
 ## Website Agent
 - Deploy > Website Agent. Pick the agent, add the school's website addresses, then copy the code and paste it before </body> on the website.
